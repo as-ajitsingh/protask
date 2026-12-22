@@ -1,6 +1,5 @@
 package com.protask.app
 
-import android.content.Context
 import android.content.Intent
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -8,22 +7,27 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
-import org.json.JSONArray
-import org.json.JSONObject
-import java.lang.ref.WeakReference
 
 @CapacitorPlugin(name = "ProtaskWidget")
 class ProtaskWidgetPlugin : Plugin() {
 
+    private val toggleListener = WidgetToggleListener { taskId, completed ->
+        if (!hasListeners(EVENT_WIDGET_ACTION)) return@WidgetToggleListener
+        val data = JSObject().apply {
+            put("action", ACTION_TOGGLE_TASK)
+            put("taskId", taskId)
+            put("completed", completed)
+        }
+        notifyListeners(EVENT_WIDGET_ACTION, data)
+    }
+
     override fun load() {
         super.load()
-        activeInstance = WeakReference(this)
+        WidgetStore.addToggleListener(toggleListener)
     }
 
     override fun handleOnDestroy() {
-        if (activeInstance?.get() === this) {
-            activeInstance = null
-        }
+        WidgetStore.removeToggleListener(toggleListener)
         super.handleOnDestroy()
     }
 
@@ -33,7 +37,7 @@ class ProtaskWidgetPlugin : Plugin() {
         val action = intent.getStringExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_ACTION) ?: return
         val taskId = intent.getStringExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_TASK_ID)
 
-        if (hasListeners("widgetAction")) {
+        if (hasListeners(EVENT_WIDGET_ACTION)) {
             intent.removeExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_ACTION)
             intent.removeExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_TASK_ID)
             val data = JSObject().apply {
@@ -42,7 +46,7 @@ class ProtaskWidgetPlugin : Plugin() {
                     put("taskId", taskId)
                 }
             }
-            notifyListeners("widgetAction", data)
+            notifyListeners(EVENT_WIDGET_ACTION, data)
         } else {
             activity?.intent = intent
         }
@@ -51,76 +55,36 @@ class ProtaskWidgetPlugin : Plugin() {
     @PluginMethod
     fun updateTodayTasks(call: PluginCall) {
         val raw = call.getString("payload") ?: ""
-        val finalPayload = if (raw.isNotBlank()) {
-            try {
-                ProtaskWidgetTheme.applyPendingSettingsOverride(context, JSONObject(raw)).toString()
-            } catch (_: Exception) {
-                raw
-            }
-        } else {
-            raw
-        }
-        val prefs = context.getSharedPreferences(ProtaskWidgetTheme.PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(ProtaskWidgetTheme.KEY_PAYLOAD, finalPayload).apply()
+        WidgetStore.writePayload(context, raw)
         ProtaskWidgetProvider.refreshAll(context)
         call.resolve()
     }
 
     @PluginMethod
     fun drainPendingSettings(call: PluginCall) {
-        val prefs = context.getSharedPreferences(ProtaskWidgetTheme.PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(ProtaskWidgetTheme.KEY_PENDING_SETTINGS, null)
-        if (!raw.isNullOrBlank()) {
-            prefs.edit().remove(ProtaskWidgetTheme.KEY_PENDING_SETTINGS).apply()
-        }
-
-        var settingsOut: JSObject? = null
-        if (!raw.isNullOrBlank()) {
-            try {
-                val obj = JSONObject(raw)
-                settingsOut = JSObject().apply {
-                    if (obj.has("widgetView")) put("widgetView", obj.optString("widgetView"))
-                    if (obj.has("widgetTheme")) put("widgetTheme", obj.optString("widgetTheme"))
-                    if (obj.has("widgetTransparency")) put("widgetTransparency", obj.optString("widgetTransparency"))
-                    if (obj.has("widgetFontSize")) put("widgetFontSize", obj.optString("widgetFontSize"))
-                }
-            } catch (_: Exception) {
-                // ignore malformed cache
+        val pending = WidgetStore.drainPendingSettings(context)
+        val settingsOut = pending?.let {
+            JSObject().apply {
+                it.widgetView?.let { v -> put("widgetView", v) }
+                it.widgetTheme?.let { v -> put("widgetTheme", v) }
+                it.widgetTransparency?.let { v -> put("widgetTransparency", v) }
+                it.widgetFontSize?.let { v -> put("widgetFontSize", v) }
             }
         }
-
         call.resolve(JSObject().apply { put("settings", settingsOut) })
     }
 
     @PluginMethod
     fun drainPendingToggles(call: PluginCall) {
-        val prefs = context.getSharedPreferences(ProtaskWidgetTheme.PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(ProtaskWidgetTheme.KEY_PENDING_TOGGLES, null)
-        if (!raw.isNullOrBlank()) {
-            prefs.edit().remove(ProtaskWidgetTheme.KEY_PENDING_TOGGLES).apply()
-        }
-
         val togglesOut = JSArray()
-        if (!raw.isNullOrBlank()) {
-            try {
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optString("id", "")
-                    if (id.isNotBlank()) {
-                        togglesOut.put(
-                            JSObject().apply {
-                                put("id", id)
-                                put("completed", obj.optBoolean("completed", false))
-                            }
-                        )
-                    }
+        for (toggle in WidgetStore.drainPendingToggles(context)) {
+            togglesOut.put(
+                JSObject().apply {
+                    put("id", toggle.id)
+                    put("completed", toggle.completed)
                 }
-            } catch (_: Exception) {
-                // ignore malformed cache
-            }
+            )
         }
-
         call.resolve(JSObject().apply { put("toggles", togglesOut) })
     }
 
@@ -135,25 +99,16 @@ class ProtaskWidgetPlugin : Plugin() {
             intent.removeExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_TASK_ID)
         }
 
-        val result = JSObject().apply {
-            put("action", action)
-            put("taskId", taskId)
-        }
-        call.resolve(result)
+        call.resolve(
+            JSObject().apply {
+                put("action", action)
+                put("taskId", taskId)
+            }
+        )
     }
 
     companion object {
-        private var activeInstance: WeakReference<ProtaskWidgetPlugin>? = null
-
-        fun notifyTaskToggledIfActive(taskId: String, completed: Boolean) {
-            val plugin = activeInstance?.get() ?: return
-            if (!plugin.hasListeners("widgetAction")) return
-            val data = JSObject().apply {
-                put("action", "toggle_task")
-                put("taskId", taskId)
-                put("completed", completed)
-            }
-            plugin.notifyListeners("widgetAction", data)
-        }
+        private const val EVENT_WIDGET_ACTION = "widgetAction"
+        private const val ACTION_TOGGLE_TASK = "toggle_task"
     }
 }
