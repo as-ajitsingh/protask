@@ -1,0 +1,394 @@
+import { db } from '@/db/database';
+import {
+  createDefaultCalendars,
+  createDefaultSettings,
+  createDefaultTags,
+  createStarterTasks,
+} from '@/lib/defaults';
+import { getNextOccurrenceDate } from '@/lib/recurrence';
+import { nowIso, uid } from '@/lib/utils';
+import {
+  SCHEMA_VERSION,
+  type AppSettings,
+  type CalendarBucket,
+  type DriveSnapshot,
+  type Tag,
+  type Task,
+  type UserProfile,
+} from '@/types/domain';
+
+const META_SETTINGS = 'settings';
+const META_DEVICE_ID = 'deviceId';
+const META_INITIALIZED = 'initialized';
+const META_USER = 'user';
+const META_DRIVE_FILE_ID = 'driveFileId';
+const META_DRIVE_FOLDER_ID = 'driveFolderId';
+const META_DRIVE_BACKUPS_FOLDER_ID = 'driveBackupsFolderId';
+const META_LAST_REMOTE_MODIFIED_TIME = 'lastRemoteModifiedTime';
+const META_LOCAL_DIRTY = 'localDirty';
+const META_LAST_SYNCED_AT = 'lastSyncedAt';
+const META_LAST_BACKUP_AT = 'lastBackupAt';
+
+type ChangeListener = () => void;
+const changeListeners = new Set<ChangeListener>();
+
+export function onLocalDataChange(listener: ChangeListener): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
+function notifyLocalChange(): void {
+  for (const listener of changeListeners) {
+    try {
+      listener();
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+export async function getMeta<T>(key: string): Promise<T | undefined> {
+  const row = await db.meta.get(key);
+  return row?.value as T | undefined;
+}
+
+export async function setMeta<T>(key: string, value: T): Promise<void> {
+  await db.meta.put({ key, value });
+}
+
+export async function getDeviceId(): Promise<string> {
+  const existing = await getMeta<string>(META_DEVICE_ID);
+  if (existing) return existing;
+  const id = `dev-${uid()}`;
+  await setMeta(META_DEVICE_ID, id);
+  return id;
+}
+
+export async function initializeDatabase(): Promise<void> {
+  const initialized = await getMeta<boolean>(META_INITIALIZED);
+  if (initialized) return;
+
+  await db.transaction('rw', db.tasks, db.calendars, db.tags, db.meta, async () => {
+    const already = await db.meta.get(META_INITIALIZED);
+    if (already?.value) return;
+
+    const existingSettings = await db.meta.get(META_SETTINGS);
+    if (!existingSettings) {
+      await db.meta.put({ key: META_SETTINGS, value: createDefaultSettings() });
+    }
+    const calCount = await db.calendars.count();
+    if (calCount === 0) {
+      await db.calendars.bulkPut(createDefaultCalendars());
+    }
+    const tagCount = await db.tags.count();
+    if (tagCount === 0) {
+      await db.tags.bulkPut(createDefaultTags());
+    }
+    const taskCount = await db.tasks.count();
+    if (taskCount === 0) {
+      await db.tasks.bulkPut(createStarterTasks());
+    }
+    await db.meta.put({ key: META_DEVICE_ID, value: `dev-${uid()}` });
+    await db.meta.put({ key: META_INITIALIZED, value: true });
+  });
+}
+
+export async function getSettings(): Promise<AppSettings> {
+  const stored = await getMeta<AppSettings>(META_SETTINGS);
+  const defaults = createDefaultSettings();
+  if (!stored) return defaults;
+  return {
+    ...defaults,
+    ...stored,
+    sizeDurations: { ...defaults.sizeDurations, ...stored.sizeDurations },
+    shortcuts: { ...defaults.shortcuts, ...stored.shortcuts },
+  };
+}
+
+export async function updateSettings(patch: Partial<AppSettings>, fromSync = false): Promise<AppSettings> {
+  const current = await getSettings();
+  const next: AppSettings = {
+    ...current,
+    ...patch,
+    sizeDurations: { ...current.sizeDurations, ...(patch.sizeDurations ?? {}) },
+    shortcuts: { ...current.shortcuts, ...(patch.shortcuts ?? {}) },
+    updatedAt: fromSync && patch.updatedAt ? patch.updatedAt : nowIso(),
+  };
+  await setMeta(META_SETTINGS, next);
+  if (!fromSync) notifyLocalChange();
+  return next;
+}
+
+export async function getUserProfile(): Promise<UserProfile | null> {
+  return (await getMeta<UserProfile | null>(META_USER)) ?? null;
+}
+
+export async function setUserProfile(profile: UserProfile | null): Promise<void> {
+  await setMeta(META_USER, profile);
+}
+
+export async function getSyncMeta(): Promise<{
+  driveFileId: string | null;
+  driveFolderId: string | null;
+  driveBackupsFolderId: string | null;
+  lastRemoteModifiedTime: string | null;
+  localDirty: boolean;
+  lastSyncedAt: string | null;
+  lastBackupAt: string | null;
+}> {
+  return {
+    driveFileId: (await getMeta<string | null>(META_DRIVE_FILE_ID)) ?? null,
+    driveFolderId: (await getMeta<string | null>(META_DRIVE_FOLDER_ID)) ?? null,
+    driveBackupsFolderId: (await getMeta<string | null>(META_DRIVE_BACKUPS_FOLDER_ID)) ?? null,
+    lastRemoteModifiedTime: (await getMeta<string | null>(META_LAST_REMOTE_MODIFIED_TIME)) ?? null,
+    localDirty: (await getMeta<boolean>(META_LOCAL_DIRTY)) ?? false,
+    lastSyncedAt: (await getMeta<string | null>(META_LAST_SYNCED_AT)) ?? null,
+    lastBackupAt: (await getMeta<string | null>(META_LAST_BACKUP_AT)) ?? null,
+  };
+}
+
+export async function setSyncMeta(patch: {
+  driveFileId?: string | null;
+  driveFolderId?: string | null;
+  driveBackupsFolderId?: string | null;
+  lastRemoteModifiedTime?: string | null;
+  localDirty?: boolean;
+  lastSyncedAt?: string | null;
+  lastBackupAt?: string | null;
+}): Promise<void> {
+  if (patch.driveFileId !== undefined) await setMeta(META_DRIVE_FILE_ID, patch.driveFileId);
+  if (patch.driveFolderId !== undefined) await setMeta(META_DRIVE_FOLDER_ID, patch.driveFolderId);
+  if (patch.driveBackupsFolderId !== undefined) await setMeta(META_DRIVE_BACKUPS_FOLDER_ID, patch.driveBackupsFolderId);
+  if (patch.lastRemoteModifiedTime !== undefined) await setMeta(META_LAST_REMOTE_MODIFIED_TIME, patch.lastRemoteModifiedTime);
+  if (patch.localDirty !== undefined) await setMeta(META_LOCAL_DIRTY, patch.localDirty);
+  if (patch.lastSyncedAt !== undefined) await setMeta(META_LAST_SYNCED_AT, patch.lastSyncedAt);
+  if (patch.lastBackupAt !== undefined) await setMeta(META_LAST_BACKUP_AT, patch.lastBackupAt);
+}
+
+export type NewTaskInput = Pick<Task, 'title'> &
+  Partial<Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>>;
+
+export async function createTask(input: NewTaskInput): Promise<Task> {
+  const ts = nowIso();
+  const count = await db.tasks.count();
+  const task: Task = {
+    id: uid(),
+    title: input.title.trim(),
+    description: input.description?.trim() ?? '',
+    calendarIds: input.calendarIds ?? [],
+    tagIds: input.tagIds ?? [],
+    date: input.date ?? null,
+    time: input.time ?? null,
+    size: input.size ?? 'M',
+    durationMinutes: input.durationMinutes ?? null,
+    priority: input.priority ?? 'none',
+    subtasks: input.subtasks ?? [],
+    recurrence: input.recurrence ?? { frequency: 'none', interval: 1, endDate: null },
+    completed: input.completed ?? false,
+    completedAt: input.completed ? ts : null,
+    archivedAt: null,
+    order: input.order ?? count + 1,
+    externalCalendarId: input.externalCalendarId ?? null,
+    externalEventId: input.externalEventId ?? null,
+    createdAt: ts,
+    updatedAt: ts,
+    deletedAt: null,
+  };
+  await db.tasks.put(task);
+  notifyLocalChange();
+  return task;
+}
+
+export async function updateTask(id: string, patch: Partial<Task>): Promise<Task | undefined> {
+  const existing = await db.tasks.get(id);
+  if (!existing) return undefined;
+  const updated: Task = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    updatedAt: nowIso(),
+  };
+  await db.tasks.put(updated);
+  notifyLocalChange();
+  return updated;
+}
+
+export async function toggleTaskComplete(id: string): Promise<{ task: Task; spawned?: Task } | undefined> {
+  const existing = await db.tasks.get(id);
+  if (!existing) return undefined;
+  const ts = nowIso();
+  const nowCompleted = !existing.completed;
+  const updated: Task = {
+    ...existing,
+    completed: nowCompleted,
+    completedAt: nowCompleted ? ts : null,
+    updatedAt: ts,
+  };
+  await db.tasks.put(updated);
+
+  let spawned: Task | undefined;
+  if (nowCompleted && existing.recurrence && existing.recurrence.frequency !== 'none') {
+    const nextDate = getNextOccurrenceDate(existing.date, existing.recurrence);
+    if (nextDate) {
+      spawned = {
+        ...existing,
+        id: uid(),
+        date: nextDate,
+        completed: false,
+        completedAt: null,
+        archivedAt: null,
+        subtasks: existing.subtasks.map((s) => ({ ...s, id: uid(), completed: false })),
+        externalEventId: null,
+        createdAt: ts,
+        updatedAt: ts,
+        deletedAt: null,
+      };
+      await db.tasks.put(spawned);
+    }
+  }
+
+  notifyLocalChange();
+  return { task: updated, spawned };
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  const existing = await db.tasks.get(id);
+  if (!existing) return;
+  const ts = nowIso();
+  await db.tasks.put({ ...existing, deletedAt: ts, updatedAt: ts });
+  notifyLocalChange();
+}
+
+export async function archiveOldCompletedTasks(autoArchiveDays: number): Promise<number> {
+  if (autoArchiveDays <= 0) return 0;
+  const cutoff = Date.now() - autoArchiveDays * 24 * 60 * 60 * 1000;
+  const tasks = await db.tasks.toArray();
+  const ts = nowIso();
+  const toArchive: Task[] = [];
+
+  for (const t of tasks) {
+    if (!t.deletedAt && !t.archivedAt && t.completed && t.completedAt) {
+      const doneMs = Date.parse(t.completedAt);
+      if (!Number.isNaN(doneMs) && doneMs < cutoff) {
+        toArchive.push({ ...t, archivedAt: ts, updatedAt: ts });
+      }
+    }
+  }
+
+  if (toArchive.length > 0) {
+    await db.tasks.bulkPut(toArchive);
+    notifyLocalChange();
+  }
+  return toArchive.length;
+}
+
+export async function createCalendar(name: string, color: string): Promise<CalendarBucket> {
+  const ts = nowIso();
+  const cal: CalendarBucket = {
+    id: uid(),
+    name: name.trim(),
+    color,
+    createdAt: ts,
+    updatedAt: ts,
+    deletedAt: null,
+  };
+  await db.calendars.put(cal);
+  notifyLocalChange();
+  return cal;
+}
+
+export async function updateCalendar(id: string, patch: Partial<CalendarBucket>): Promise<void> {
+  const existing = await db.calendars.get(id);
+  if (!existing) return;
+  await db.calendars.put({ ...existing, ...patch, id, updatedAt: nowIso() });
+  notifyLocalChange();
+}
+
+export async function deleteCalendar(id: string): Promise<void> {
+  const existing = await db.calendars.get(id);
+  if (!existing) return;
+  const ts = nowIso();
+  await db.calendars.put({ ...existing, deletedAt: ts, updatedAt: ts });
+  notifyLocalChange();
+}
+
+export async function createTag(name: string, color: string): Promise<Tag> {
+  const ts = nowIso();
+  const tag: Tag = {
+    id: uid(),
+    name: name.trim(),
+    color,
+    createdAt: ts,
+    updatedAt: ts,
+    deletedAt: null,
+  };
+  await db.tags.put(tag);
+  notifyLocalChange();
+  return tag;
+}
+
+export async function updateTag(id: string, patch: Partial<Tag>): Promise<void> {
+  const existing = await db.tags.get(id);
+  if (!existing) return;
+  await db.tags.put({ ...existing, ...patch, id, updatedAt: nowIso() });
+  notifyLocalChange();
+}
+
+export async function deleteTag(id: string): Promise<void> {
+  const existing = await db.tags.get(id);
+  if (!existing) return;
+  const ts = nowIso();
+  await db.tags.put({ ...existing, deletedAt: ts, updatedAt: ts });
+  notifyLocalChange();
+}
+
+export async function exportSnapshot(): Promise<DriveSnapshot> {
+  const [tasks, calendars, tags, settings, deviceId] = await Promise.all([
+    db.tasks.toArray(),
+    db.calendars.toArray(),
+    db.tags.toArray(),
+    getSettings(),
+    getDeviceId(),
+  ]);
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: nowIso(),
+    deviceId,
+    tasks,
+    calendars,
+    tags,
+    settings,
+  };
+}
+
+export async function applySnapshot(snapshot: DriveSnapshot, notify = false): Promise<void> {
+  await db.transaction('rw', db.tasks, db.calendars, db.tags, db.meta, async () => {
+    await db.tasks.clear();
+    await db.calendars.clear();
+    await db.tags.clear();
+    if (snapshot.tasks?.length) await db.tasks.bulkPut(snapshot.tasks);
+    if (snapshot.calendars?.length) await db.calendars.bulkPut(snapshot.calendars);
+    if (snapshot.tags?.length) await db.tags.bulkPut(snapshot.tags);
+    if (snapshot.settings) {
+      await db.meta.put({ key: META_SETTINGS, value: snapshot.settings });
+    }
+  });
+  if (notify) notifyLocalChange();
+}
+
+export async function resetLocalData(includeSamples = false): Promise<void> {
+  await db.transaction('rw', db.tasks, db.calendars, db.tags, db.meta, async () => {
+    await db.tasks.clear();
+    await db.calendars.clear();
+    await db.tags.clear();
+    await db.calendars.bulkPut(createDefaultCalendars());
+    await db.tags.bulkPut(createDefaultTags());
+    if (includeSamples) {
+      await db.tasks.bulkPut(createStarterTasks());
+    }
+    await db.meta.put({ key: META_SETTINGS, value: { ...createDefaultSettings(), updatedAt: nowIso() } });
+  });
+  notifyLocalChange();
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#1E2530</color>
+    <color name="colorPrimaryDark">#11161F</color>
+    <color name="colorAccent">#3B82F6</color>
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_border">#E2E7EF</color>
+    <color name="widget_ink">#1E2530</color>
+    <color name="widget_muted">#5A6577</color>
+    <color name="widget_subtle">#8B95A5</color>
+    <color name="widget_pill_bg">#F1F4F9</color>
+    <color name="protask_splash_bg">#EEF1F6</color>
+</resources>
