@@ -22,23 +22,15 @@ import { TaskEditModal } from '@/components/TaskEditModal';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { ToastProvider, useToast } from '@/components/ui/Toast';
-import { db, ensurePersistentStorage } from '@/db/database';
+import { db } from '@/db/database';
 import {
-  applySnapshot,
-  archiveOldCompletedTasks,
   createCalendar,
   createTag,
   createTask,
   deleteCalendar,
   deleteTag,
   deleteTask,
-  exportSnapshot,
   getSettings,
-  getUserProfile,
-  initializeDatabase,
-  onLocalDataChange,
-  resetLocalData,
-  setUserProfile,
   toggleTaskComplete,
   updateCalendar,
   updateSettings,
@@ -46,23 +38,14 @@ import {
   updateTask,
   type NewTaskInput,
 } from '@/db/repository';
-import { revokeGoogleToken, signInWithGoogle } from '@/lib/auth/googleAuth';
 import { createDefaultSettings, PALETTE_COLORS } from '@/lib/defaults';
 import { filterTasks, sortTasks } from '@/lib/filters';
 import { scheduleTaskReminders } from '@/lib/notifications';
 import {
-  consumeWidgetLaunchAction,
-  drainPendingWidgetSettings,
-  drainPendingWidgetToggles,
-  hideSplashScreen,
-  loadSnapshotFromPreferences,
-  mirrorSnapshotToPreferences,
-  pushWidgetSnapshot,
   registerBackButtonHandler,
-  subscribeWidgetActions,
   syncStatusBarTheme,
 } from '@/lib/mobile/nativeBridge';
-import { syncEngine } from '@/lib/sync/syncEngine';
+import { workspaceSession } from '@/lib/workspaceSession';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
 import { cn, formatShortcutLabel } from '@/lib/utils';
 import type {
@@ -99,7 +82,7 @@ const ProtaskWorkspace: React.FC = () => {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [settings, setSettings] = useState<AppSettings>(createDefaultSettings);
-  const [syncState, setSyncState] = useState<SyncState>(syncEngine.getState());
+  const [syncState, setSyncState] = useState<SyncState>(workspaceSession.getSyncState());
 
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -137,60 +120,24 @@ const ProtaskWorkspace: React.FC = () => {
     }
   }, [storedSettings]);
 
-  // Boot DB, persistence, sync engine
+  // Boot workspace lifecycle via WorkspaceSession
   useEffect(() => {
-    let unsubLocal = () => {};
-    let unsubSync = () => {};
-    (async () => {
-      await initializeDatabase();
-      void ensurePersistentStorage();
-      // Recover from Preferences mirror if Android WebView evicted IndexedDB
-      const currentTaskCount = await db.tasks.count();
-      if (currentTaskCount === 0) {
-        const backup = await loadSnapshotFromPreferences();
-        if (backup && backup.tasks.length > 0) {
-          await applySnapshot(backup, false);
-        }
+    let active = true;
+    let dispose = () => {};
+    void workspaceSession.boot(setSyncState).then((res) => {
+      if (!active) {
+        res.dispose();
+        return;
       }
-      const [loadedUser, loadedSettings] = await Promise.all([getUserProfile(), getSettings()]);
-      setUser(loadedUser);
-      setSettings(loadedSettings);
-      setVisibleCount(loadedSettings.pageSize);
-      await archiveOldCompletedTasks(loadedSettings.autoArchiveDays);
-      await syncEngine.hydrate();
-
-      unsubSync = syncEngine.subscribe(setSyncState);
-      unsubLocal = onLocalDataChange(() => {
-        syncEngine.markDirtyAndSchedule(800);
-        void exportSnapshot().then(mirrorSnapshotToPreferences);
-      });
-
+      dispose = res.dispose;
+      setUser(res.user);
+      setSettings(res.settings);
+      setVisibleCount(res.settings.pageSize);
       setReady(true);
-      void hideSplashScreen();
-      syncEngine.startPolling(15_000);
-      if (loadedUser?.mode === 'google') {
-        void syncEngine.syncNow(false, false);
-      }
-    })();
-
-    const onOnline = () => void syncEngine.syncNow(false, false);
-    const onFocus = () => void syncEngine.syncNow(false, false, true);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void syncEngine.syncNow(false, false, true);
-      }
-    };
-    window.addEventListener('online', onOnline);
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVis);
-
+    });
     return () => {
-      unsubLocal();
-      unsubSync();
-      syncEngine.stopPolling();
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVis);
+      active = false;
+      dispose();
     };
   }, []);
 
@@ -212,87 +159,52 @@ const ProtaskWorkspace: React.FC = () => {
     }
   }, [settings.theme]);
 
-  // Push live Today tasks snapshot to Android Home Screen Widget + Preferences backup mirror
+  // Push live snapshot to Android Home Screen Widget
   useEffect(() => {
     if (!ready) return;
-    const timer = setTimeout(() => {
-      void pushWidgetSnapshot(tasksRaw, calendars, settings);
-      void exportSnapshot().then(mirrorSnapshotToPreferences);
-    }, 350);
-    return () => clearTimeout(timer);
+    workspaceSession.scheduleWidgetPush(tasksRaw, calendars, settings);
   }, [ready, tasksRaw, calendars, settings]);
 
-  // Reconcile pending checkbox toggles & handle widget deep-link actions (cold start, resume, warm intent)
+  // Reconcile pending widget toggles & handle widget deep-link actions
   useEffect(() => {
     if (!ready) return;
+    let active = true;
+    let detach = () => {};
 
-    const applyWidgetAction = async (action: string, taskId?: string | null) => {
-      if (action === 'quick_add') {
-        setSlotSeed({ date: null, time: null });
-        setQuickAddOpen(true);
-      } else if (action === 'edit_task' && taskId) {
-        const target = await db.tasks.get(taskId);
-        if (target && !target.deletedAt) {
-          setEditingTask(target);
+    void workspaceSession
+      .attachWidgetBridge({
+        onSettingsChanged: setSettings,
+        onLaunchAction: (launch) => {
+          if (launch.action === 'quick_add') {
+            setSlotSeed({ date: null, time: null });
+            setQuickAddOpen(true);
+          } else if (launch.action === 'edit_task' && launch.taskId) {
+            void workspaceSession.getTaskForEdit(launch.taskId).then((target) => {
+              if (target) setEditingTask(target);
+            });
+          } else if (launch.action === 'open_today') {
+            setViewMode('list');
+            setDateFilter('today');
+          } else if (launch.action === 'open_week') {
+            setViewMode('list');
+            setDateFilter('week');
+          } else if (launch.action === 'open_all') {
+            setViewMode('list');
+            setDateFilter('all');
+          }
+        },
+      })
+      .then((fn) => {
+        if (!active) {
+          fn();
+          return;
         }
-      } else if (action === 'open_today') {
-        setViewMode('list');
-        setDateFilter('today');
-      } else if (action === 'open_week') {
-        setViewMode('list');
-        setDateFilter('week');
-      } else if (action === 'open_all') {
-        setViewMode('list');
-        setDateFilter('all');
-      }
-    };
-
-    const syncPendingWidgetChanges = async () => {
-      const [toggles, pendingSettings] = await Promise.all([
-        drainPendingWidgetToggles(),
-        drainPendingWidgetSettings(),
-      ]);
-      for (const t of toggles) {
-        const existing = await db.tasks.get(t.id);
-        if (existing && !existing.deletedAt && existing.completed !== t.completed) {
-          await toggleTaskComplete(t.id);
-        }
-      }
-      if (pendingSettings && Object.keys(pendingSettings).length > 0) {
-        const updated = await updateSettings(pendingSettings);
-        setSettings(updated);
-      }
-    };
-
-    void (async () => {
-      await syncPendingWidgetChanges();
-      const launch = await consumeWidgetLaunchAction();
-      if (launch) {
-        await applyWidgetAction(launch.action, launch.taskId);
-      }
-    })();
-
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void syncPendingWidgetChanges();
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
-
-    let unsubWidget = () => {};
-    void subscribeWidgetActions((event) => {
-      if (event.action === 'toggle_task') {
-        void syncPendingWidgetChanges();
-      } else {
-        void applyWidgetAction(event.action, event.taskId);
-      }
-    }).then((fn) => {
-      unsubWidget = fn;
-    });
+        detach = fn;
+      });
 
     return () => {
-      document.removeEventListener('visibilitychange', onVis);
-      unsubWidget();
+      active = false;
+      detach();
     };
   }, [ready]);
 
@@ -340,31 +252,27 @@ const ProtaskWorkspace: React.FC = () => {
   }, [ready, tasksRaw, settings, toast]);
 
   const handleGoogleLogin = useCallback(async () => {
-    const profile = await signInWithGoogle('select_account');
-    await setUserProfile(profile);
+    const profile = await workspaceSession.loginWithGoogle();
     setUser(profile);
     toast('Connected to Google Drive', { description: profile.email, variant: 'success' });
-    await syncEngine.syncNow(true);
   }, [toast]);
 
   const handleLocalContinue = useCallback(async () => {
-    const profile: UserProfile = { mode: 'local', name: 'Local User' };
-    await setUserProfile(profile);
+    const profile = await workspaceSession.continueLocally();
     setUser(profile);
   }, []);
 
   const handleLogout = useCallback(async () => {
-    if (user?.mode === 'google') revokeGoogleToken(user.accessToken);
-    await setUserProfile(null);
+    await workspaceSession.logout(user);
     setUser(null);
   }, [user]);
 
   const handleSyncNow = useCallback(async () => {
-    const ok = await syncEngine.syncNow(false);
+    const { ok, error } = await workspaceSession.syncNow(false);
     if (ok) {
       toast('Synced with Google Drive', { variant: 'success' });
-    } else if (syncEngine.getState().error) {
-      toast('Sync issue', { description: syncEngine.getState().error ?? undefined, variant: 'error' });
+    } else if (error) {
+      toast('Sync issue', { description: error, variant: 'error' });
     }
   }, [toast]);
 
@@ -916,11 +824,20 @@ const ProtaskWorkspace: React.FC = () => {
         onUpdateSettings={handleUpdateSettings}
         onConnectGoogle={handleGoogleLogin}
         onSyncNow={handleSyncNow}
-        onExportJson={exportSnapshot}
+        onExportJson={() => workspaceSession.exportData()}
         onImportJson={async (snap) => {
-          await applySnapshot(snap, true);
+          const nextSettings = await workspaceSession.importData(snap);
+          setSettings(nextSettings);
         }}
-        onResetLocal={resetLocalData}
+        onResetLocal={async (includeSamples) => {
+          const nextSettings = await workspaceSession.resetData(includeSamples);
+          setSettings(nextSettings);
+        }}
+        onFetchBackups={() => workspaceSession.fetchBackups()}
+        onRestoreBackup={async (backupId) => {
+          const nextSettings = await workspaceSession.restoreBackup(backupId);
+          setSettings(nextSettings);
+        }}
         onToast={toast}
       />
     </div>

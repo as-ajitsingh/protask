@@ -19,7 +19,6 @@ import { Input } from '@/components/ui/Input';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, SIZE_LABELS, SIZE_ORDER } from '@/lib/defaults';
 import { requestNotificationPermission } from '@/lib/notifications';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
-import { syncEngine } from '@/lib/sync/syncEngine';
 import { cn, formatShortcutLabel } from '@/lib/utils';
 import type {
   AppSettings,
@@ -53,6 +52,8 @@ interface SettingsModalProps {
   onExportJson: () => Promise<DriveSnapshot>;
   onImportJson: (snapshot: DriveSnapshot) => Promise<void>;
   onResetLocal: (includeSamples: boolean) => Promise<void>;
+  onFetchBackups: () => Promise<DriveBackupItem[]>;
+  onRestoreBackup: (backupId: string) => Promise<void>;
   onToast: (title: string, opts?: { description?: string; variant?: 'default' | 'success' | 'error' }) => void;
 }
 
@@ -84,6 +85,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onExportJson,
   onImportJson,
   onResetLocal,
+  onFetchBackups,
+  onRestoreBackup,
   onToast,
 }) => {
   const showShortcuts = supportsKeyboardShortcuts();
@@ -97,12 +100,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open || tab !== 'sync' || user.mode !== 'google') return;
     setLoadingBackups(true);
-    syncEngine
-      .fetchBackups()
+    onFetchBackups()
       .then(setBackups)
       .catch(() => setBackups([]))
       .finally(() => setLoadingBackups(false));
-  }, [open, tab, user.mode, syncState.lastSyncedAt]);
+  }, [open, tab, user.mode, syncState.lastSyncedAt, onFetchBackups]);
 
   const handleExport = async () => {
     const snap = await onExportJson();
@@ -544,7 +546,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               size="sm"
                               variant="ghost"
                               onClick={async () => {
-                                await syncEngine.restoreFromBackup(b.id);
+                                await onRestoreBackup(b.id);
                                 onToast('Backup restored', { variant: 'success' });
                               }}
                             >
