@@ -23,10 +23,21 @@ import type {
   WidgetViewMode,
 } from '@/types/domain';
 
+export type WidgetLaunchActionType =
+  | 'quick_add'
+  | 'edit_task'
+  | 'open_today'
+  | 'open_week'
+  | 'open_all';
+
 export interface WidgetLaunchAction {
-  action: 'quick_add' | 'edit_task' | 'open_today' | 'open_week' | 'open_all';
+  action: WidgetLaunchActionType;
   taskId?: string | null;
 }
+
+export type WidgetActionEvent =
+  | WidgetLaunchAction
+  | { action: 'toggle_task'; taskId?: string | null; completed?: boolean };
 
 export interface WidgetPendingToggle {
   id: string;
@@ -47,7 +58,7 @@ interface ProtaskWidgetPlugin {
   consumeLaunchAction(): Promise<{ action: string | null; taskId?: string | null }>;
   addListener(
     eventName: 'widgetAction',
-    listenerFunc: (event: { action: string; taskId?: string | null; completed?: boolean }) => void
+    listenerFunc: (event: WidgetActionEvent) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -142,17 +153,13 @@ export interface WidgetViewBucket {
 
 export interface WidgetSnapshotPayload {
   updatedAt: string;
-  view: WidgetViewMode;
-  totalCount: number;
-  remainingCount: number;
-  completedCount: number;
+  widgetView: WidgetViewMode;
   showCompleted: boolean;
   appTheme: ThemeMode;
   widgetTheme: WidgetThemeMode;
   theme: ThemeMode;
-  transparency: WidgetTransparency;
-  fontSize: WidgetFontSize;
-  tasks: WidgetTaskItem[];
+  widgetTransparency: WidgetTransparency;
+  widgetFontSize: WidgetFontSize;
   views: Record<WidgetViewMode, WidgetViewBucket>;
 }
 
@@ -244,21 +251,16 @@ export function buildWidgetSnapshotPayload(
   };
 
   const activeView: WidgetViewMode = settings.widgetView ?? 'today';
-  const activeBucket = views[activeView];
 
   return {
     updatedAt: new Date().toISOString(),
-    view: activeView,
-    totalCount: activeBucket.totalCount,
-    remainingCount: activeBucket.remainingCount,
-    completedCount: activeBucket.completedCount,
+    widgetView: activeView,
     showCompleted: settings.showCompleted,
     appTheme: settings.theme,
     widgetTheme: settings.widgetTheme ?? 'match-app',
     theme: resolveWidgetTheme(settings),
-    transparency: settings.widgetTransparency ?? 'subtle',
-    fontSize: settings.widgetFontSize ?? 'medium',
-    tasks: activeBucket.tasks,
+    widgetTransparency: settings.widgetTransparency ?? 'subtle',
+    widgetFontSize: settings.widgetFontSize ?? 'medium',
     views,
   };
 }
@@ -318,7 +320,7 @@ export async function consumeWidgetLaunchAction(): Promise<WidgetLaunchAction | 
 }
 
 export async function subscribeWidgetActions(
-  onAction: (event: { action: string; taskId?: string | null; completed?: boolean }) => void
+  onAction: (event: WidgetActionEvent) => void
 ): Promise<() => void> {
   if (detectPlatform() !== 'capacitor') return () => {};
   try {

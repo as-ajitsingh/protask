@@ -22,6 +22,7 @@ import {
   mirrorSnapshotToPreferences,
   pushWidgetSnapshot,
   subscribeWidgetActions,
+  type WidgetActionEvent,
   type WidgetLaunchAction,
   type WidgetPendingSettings,
   type WidgetPendingToggle,
@@ -65,9 +66,7 @@ export interface WorkspaceSessionDeps {
   drainPendingWidgetToggles: () => Promise<WidgetPendingToggle[]>;
   drainPendingWidgetSettings: () => Promise<WidgetPendingSettings | null>;
   consumeWidgetLaunchAction: () => Promise<WidgetLaunchAction | null>;
-  subscribeWidgetActions: (
-    onAction: (event: { action: string; taskId?: string | null; completed?: boolean }) => void
-  ) => Promise<() => void>;
+  subscribeWidgetActions: (onAction: (event: WidgetActionEvent) => void) => Promise<() => void>;
   signInWithGoogle: () => Promise<UserProfile>;
   revokeGoogleToken: (accessToken?: string) => void;
   sync: {
@@ -253,13 +252,7 @@ export class WorkspaceSession {
     const unsubWidget = await this.deps.subscribeWidgetActions((event) => {
       if (event.action === 'toggle_task') {
         void this.reconcilePendingWidgetChanges(callbacks.onSettingsChanged);
-      } else if (
-        event.action === 'quick_add' ||
-        event.action === 'edit_task' ||
-        event.action === 'open_today' ||
-        event.action === 'open_week' ||
-        event.action === 'open_all'
-      ) {
+      } else {
         callbacks.onLaunchAction({ action: event.action, taskId: event.taskId ?? null });
       }
     });

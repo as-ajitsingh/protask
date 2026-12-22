@@ -57,8 +57,13 @@ internal object ProtaskWidgetTheme {
     const val KEY_PENDING_TOGGLES = "pending_toggles"
     const val KEY_PENDING_SETTINGS = "pending_widget_settings"
 
+    const val DEFAULT_CALENDAR_COLOR_HEX = "#3B82F6"
+
+    fun resolveWidgetTheme(widgetTheme: String, appTheme: String): String =
+        if (widgetTheme == "match-app") appTheme else widgetTheme
+
     fun resolveView(json: JSONObject?): String {
-        val v = json?.optString("view", "today") ?: "today"
+        val v = json?.optString("widgetView", "today") ?: "today"
         return if (v == "today" || v == "week" || v == "all") v else "today"
     }
 
@@ -76,9 +81,7 @@ internal object ProtaskWidgetTheme {
 
     fun getActiveBucket(json: JSONObject?, view: String = resolveView(json)): JSONObject? {
         if (json == null) return null
-        val viewsObj = json.optJSONObject("views")
-        val bucket = viewsObj?.optJSONObject(view)
-        return bucket ?: json
+        return json.optJSONObject("views")?.optJSONObject(view)
     }
 
     fun resolveScaleCompensation(context: Context, appWidgetId: Int): Float {
@@ -93,7 +96,7 @@ internal object ProtaskWidgetTheme {
     }
 
     fun resolveTypography(json: JSONObject?, scaleCompensation: Float = 1f): WidgetTypography {
-        val fontSize = json?.optString("fontSize", "medium") ?: "medium"
+        val fontSize = json?.optString("widgetFontSize", "medium") ?: "medium"
 
         val base = when (fontSize) {
             "small" -> WidgetTypography(
@@ -145,7 +148,7 @@ internal object ProtaskWidgetTheme {
 
     fun resolvePalette(context: Context, json: JSONObject?, scaleCompensation: Float = 1f): WidgetPalette {
         val themeMode = resolveEffectiveThemeMode(json)
-        val transparency = json?.optString("transparency", "subtle") ?: "subtle"
+        val transparency = json?.optString("widgetTransparency", "subtle") ?: "subtle"
 
         val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -230,7 +233,7 @@ internal object ProtaskWidgetTheme {
                     isOverdue = item.optBoolean("isOverdue", false),
                     overdueLabel = item.optString("overdueLabel", ""),
                     calendarName = item.optString("calendarName", ""),
-                    calendarColor = item.optString("calendarColor", item.optString("color", "#3B82F6")),
+                    calendarColor = item.optString("calendarColor", DEFAULT_CALENDAR_COLOR_HEX),
                     priorityColor = item.optString("priorityColor", ""),
                     subtasksDone = item.optInt("subtasksDone", 0),
                     subtasksTotal = item.optInt("subtasksTotal", 0),
@@ -261,15 +264,6 @@ internal object ProtaskWidgetTheme {
         }
     }
 
-    private fun syncTopLevelFromView(payloadJson: JSONObject, view: String) {
-        payloadJson.put("view", view)
-        val bucket = payloadJson.optJSONObject("views")?.optJSONObject(view) ?: return
-        payloadJson.put("totalCount", bucket.optInt("totalCount", 0))
-        payloadJson.put("remainingCount", bucket.optInt("remainingCount", 0))
-        payloadJson.put("completedCount", bucket.optInt("completedCount", 0))
-        payloadJson.put("tasks", bucket.optJSONArray("tasks") ?: JSONArray())
-    }
-
     fun applyPendingSettingsOverride(context: Context, payloadJson: JSONObject): JSONObject {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawOverride = prefs.getString(KEY_PENDING_SETTINGS, null) ?: return payloadJson
@@ -278,19 +272,18 @@ internal object ProtaskWidgetTheme {
             val ov = JSONObject(rawOverride)
             val appTheme = payloadJson.optString("appTheme", "system")
             if (ov.has("widgetView")) {
-                val wv = ov.optString("widgetView", "today")
-                syncTopLevelFromView(payloadJson, wv)
+                payloadJson.put("widgetView", ov.optString("widgetView", "today"))
             }
             if (ov.has("widgetTheme")) {
                 val wt = ov.optString("widgetTheme", "match-app")
                 payloadJson.put("widgetTheme", wt)
-                payloadJson.put("theme", if (wt == "match-app") appTheme else wt)
+                payloadJson.put("theme", resolveWidgetTheme(wt, appTheme))
             }
             if (ov.has("widgetTransparency")) {
-                payloadJson.put("transparency", ov.optString("widgetTransparency", "subtle"))
+                payloadJson.put("widgetTransparency", ov.optString("widgetTransparency", "subtle"))
             }
             if (ov.has("widgetFontSize")) {
-                payloadJson.put("fontSize", ov.optString("widgetFontSize", "medium"))
+                payloadJson.put("widgetFontSize", ov.optString("widgetFontSize", "medium"))
             }
             payloadJson
         } catch (_: Exception) {
@@ -315,17 +308,15 @@ internal object ProtaskWidgetTheme {
 
         val payload = readPayloadJson(context) ?: JSONObject().apply {
             put("appTheme", "system")
-            put("remainingCount", 0)
-            put("completedCount", 0)
             put("showCompleted", true)
-            put("tasks", JSONArray())
+            put("views", JSONObject())
         }
         val appTheme = payload.optString("appTheme", "system")
-        syncTopLevelFromView(payload, widgetView)
+        payload.put("widgetView", widgetView)
         payload.put("widgetTheme", widgetTheme)
-        payload.put("theme", if (widgetTheme == "match-app") appTheme else widgetTheme)
-        payload.put("transparency", transparency)
-        payload.put("fontSize", fontSize)
+        payload.put("theme", resolveWidgetTheme(widgetTheme, appTheme))
+        payload.put("widgetTransparency", transparency)
+        payload.put("widgetFontSize", fontSize)
 
         prefs.edit()
             .putString(KEY_PENDING_SETTINGS, overrideObj.toString())

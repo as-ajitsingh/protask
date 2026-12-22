@@ -134,7 +134,7 @@ class ProtaskWidgetProvider : AppWidgetProvider() {
             val json = ProtaskWidgetTheme.readPayloadJson(context) ?: return
             val showCompleted = json.optBoolean("showCompleted", true)
 
-            var finalState = toggleBucket(json, taskId, showCompleted)
+            var finalState: Boolean? = null
             val viewsObj = json.optJSONObject("views")
             if (viewsObj != null) {
                 for (key in listOf("today", "week", "all")) {

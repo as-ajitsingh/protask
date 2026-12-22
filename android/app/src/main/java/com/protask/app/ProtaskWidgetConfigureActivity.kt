@@ -56,8 +56,8 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
             appTheme = payload.optString("appTheme", "system")
             selectedView = ProtaskWidgetTheme.resolveView(payload)
             selectedTheme = payload.optString("widgetTheme", "match-app")
-            selectedTransparency = payload.optString("transparency", "subtle")
-            selectedFontSize = payload.optString("fontSize", "medium")
+            selectedTransparency = payload.optString("widgetTransparency", "subtle")
+            selectedFontSize = payload.optString("widgetFontSize", "medium")
         }
     }
 
@@ -129,12 +129,12 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
         stylePillGroup(transparencyButtons, selectedTransparency, systemDark)
         stylePillGroup(sizeButtons, selectedFontSize, systemDark)
 
-        val resolvedTheme = if (selectedTheme == "match-app") appTheme else selectedTheme
+        val resolvedTheme = ProtaskWidgetTheme.resolveWidgetTheme(selectedTheme, appTheme)
         val previewJson = JSONObject().apply {
-            put("view", selectedView)
+            put("widgetView", selectedView)
             put("theme", resolvedTheme)
-            put("transparency", selectedTransparency)
-            put("fontSize", selectedFontSize)
+            put("widgetTransparency", selectedTransparency)
+            put("widgetFontSize", selectedFontSize)
         }
         val palette = ProtaskWidgetTheme.resolvePalette(this, previewJson)
         val typo = palette.typography
