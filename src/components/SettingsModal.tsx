@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/Input';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, SIZE_LABELS, SIZE_ORDER } from '@/lib/defaults';
 import { requestNotificationPermission } from '@/lib/notifications';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
-import { syncEngine } from '@/lib/sync/syncEngine';
+import { downloadSnapshotFile, parseSnapshotJson } from '@/lib/snapshotIo';
 import { cn, formatShortcutLabel } from '@/lib/utils';
 import type {
   AppSettings,
@@ -53,6 +53,8 @@ interface SettingsModalProps {
   onExportJson: () => Promise<DriveSnapshot>;
   onImportJson: (snapshot: DriveSnapshot) => Promise<void>;
   onResetLocal: (includeSamples: boolean) => Promise<void>;
+  onFetchBackups: () => Promise<DriveBackupItem[]>;
+  onRestoreBackup: (backupId: string) => Promise<void>;
   onToast: (title: string, opts?: { description?: string; variant?: 'default' | 'success' | 'error' }) => void;
 }
 
@@ -71,6 +73,42 @@ const TABS: {
   { key: 'shortcuts', label: 'Shortcuts', shortLabel: 'Keys', icon: Keyboard },
 ];
 
+function OptionGrid<T extends string>({
+  label,
+  value,
+  options,
+  colsClass,
+  onSelect,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  colsClass: string;
+  onSelect: (next: T) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <span className="text-xs font-medium text-ink-muted">{label}</span>
+      <div className={cn('grid gap-2', colsClass)}>
+        {options.map((opt) => (
+          <button
+            key={opt.value}
+            onClick={() => onSelect(opt.value)}
+            className={cn(
+              'rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer',
+              value === opt.value
+                ? 'border-accent bg-accent text-accent-foreground'
+                : 'border-line bg-surface text-ink hover:bg-surface-hover'
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
@@ -84,6 +122,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onExportJson,
   onImportJson,
   onResetLocal,
+  onFetchBackups,
+  onRestoreBackup,
   onToast,
 }) => {
   const showShortcuts = supportsKeyboardShortcuts();
@@ -97,22 +137,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open || tab !== 'sync' || user.mode !== 'google') return;
     setLoadingBackups(true);
-    syncEngine
-      .fetchBackups()
+    onFetchBackups()
       .then(setBackups)
       .catch(() => setBackups([]))
       .finally(() => setLoadingBackups(false));
-  }, [open, tab, user.mode, syncState.lastSyncedAt]);
+  }, [open, tab, user.mode, syncState.lastSyncedAt, onFetchBackups]);
 
   const handleExport = async () => {
     const snap = await onExportJson();
-    const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `protask-export-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadSnapshotFile(snap);
     onToast('Export complete', { variant: 'success' });
   };
 
@@ -120,11 +153,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as DriveSnapshot;
-      if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.calendars)) {
-        throw new Error('Invalid Protask JSON structure.');
-      }
+      const parsed = parseSnapshotJson(await file.text());
       await onImportJson(parsed);
       onToast('Import complete', { description: `Loaded ${parsed.tasks.length} tasks.`, variant: 'success' });
     } catch (err) {
@@ -237,111 +266,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </p>
                   </div>
 
-                  <div className="space-y-2">
-                    <span className="text-xs font-medium text-ink-muted">Widget View</span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(
-                        [
-                          { value: 'today', label: 'Today' },
-                          { value: 'week', label: 'Week' },
-                          { value: 'all', label: 'All' },
-                        ] as { value: WidgetViewMode; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.value}
-                          onClick={() => void onUpdateSettings({ widgetView: opt.value })}
-                          className={cn(
-                            'rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer',
-                            settings.widgetView === opt.value
-                              ? 'border-accent bg-accent text-accent-foreground'
-                              : 'border-line bg-surface text-ink hover:bg-surface-hover'
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <OptionGrid<WidgetViewMode>
+                    label="Widget View"
+                    value={settings.widgetView}
+                    colsClass="grid-cols-3"
+                    options={[
+                      { value: 'today', label: 'Today' },
+                      { value: 'week', label: 'Week' },
+                      { value: 'all', label: 'All' },
+                    ]}
+                    onSelect={(widgetView) => void onUpdateSettings({ widgetView })}
+                  />
 
-                  <div className="space-y-2">
-                    <span className="text-xs font-medium text-ink-muted">Widget Theme</span>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {(
-                        [
-                          { value: 'match-app', label: 'Match App' },
-                          { value: 'light', label: 'Light' },
-                          { value: 'dark', label: 'Dark' },
-                          { value: 'system', label: 'System' },
-                        ] as { value: WidgetThemeMode; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.value}
-                          onClick={() => void onUpdateSettings({ widgetTheme: opt.value })}
-                          className={cn(
-                            'rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer',
-                            settings.widgetTheme === opt.value
-                              ? 'border-accent bg-accent text-accent-foreground'
-                              : 'border-line bg-surface text-ink hover:bg-surface-hover'
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <OptionGrid<WidgetThemeMode>
+                    label="Widget Theme"
+                    value={settings.widgetTheme}
+                    colsClass="grid-cols-2 sm:grid-cols-4"
+                    options={[
+                      { value: 'match-app', label: 'Match App' },
+                      { value: 'light', label: 'Light' },
+                      { value: 'dark', label: 'Dark' },
+                      { value: 'system', label: 'System' },
+                    ]}
+                    onSelect={(widgetTheme) => void onUpdateSettings({ widgetTheme })}
+                  />
 
-                  <div className="space-y-2">
-                    <span className="text-xs font-medium text-ink-muted">Transparency</span>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {(
-                        [
-                          { value: 'solid', label: 'Solid 100%' },
-                          { value: 'subtle', label: 'Subtle 94%' },
-                          { value: 'frosted', label: 'Frosted 80%' },
-                          { value: 'clear', label: 'Clear 65%' },
-                        ] as { value: WidgetTransparency; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.value}
-                          onClick={() => void onUpdateSettings({ widgetTransparency: opt.value })}
-                          className={cn(
-                            'rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer',
-                            settings.widgetTransparency === opt.value
-                              ? 'border-accent bg-accent text-accent-foreground'
-                              : 'border-line bg-surface text-ink hover:bg-surface-hover'
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <OptionGrid<WidgetTransparency>
+                    label="Transparency"
+                    value={settings.widgetTransparency}
+                    colsClass="grid-cols-2 sm:grid-cols-4"
+                    options={[
+                      { value: 'solid', label: 'Solid 100%' },
+                      { value: 'subtle', label: 'Subtle 94%' },
+                      { value: 'frosted', label: 'Frosted 80%' },
+                      { value: 'clear', label: 'Clear 65%' },
+                    ]}
+                    onSelect={(widgetTransparency) => void onUpdateSettings({ widgetTransparency })}
+                  />
 
-                  <div className="space-y-2">
-                    <span className="text-xs font-medium text-ink-muted">Font Size</span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(
-                        [
-                          { value: 'small', label: 'Small' },
-                          { value: 'medium', label: 'Default' },
-                          { value: 'large', label: 'Large' },
-                        ] as { value: WidgetFontSize; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.value}
-                          onClick={() => void onUpdateSettings({ widgetFontSize: opt.value })}
-                          className={cn(
-                            'rounded-xl border px-2.5 py-2.5 text-xs font-medium transition-colors cursor-pointer',
-                            settings.widgetFontSize === opt.value
-                              ? 'border-accent bg-accent text-accent-foreground'
-                              : 'border-line bg-surface text-ink hover:bg-surface-hover'
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <OptionGrid<WidgetFontSize>
+                    label="Font Size"
+                    value={settings.widgetFontSize}
+                    colsClass="grid-cols-3"
+                    options={[
+                      { value: 'small', label: 'Small' },
+                      { value: 'medium', label: 'Default' },
+                      { value: 'large', label: 'Large' },
+                    ]}
+                    onSelect={(widgetFontSize) => void onUpdateSettings({ widgetFontSize })}
+                  />
                 </section>
               </div>
             )}
@@ -544,7 +517,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               size="sm"
                               variant="ghost"
                               onClick={async () => {
-                                await syncEngine.restoreFromBackup(b.id);
+                                await onRestoreBackup(b.id);
                                 onToast('Backup restored', { variant: 'success' });
                               }}
                             >

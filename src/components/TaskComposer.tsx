@@ -13,6 +13,8 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Popover, PopoverContent, PopoverTrigger, Checkbox } from '@/components/ui/Controls';
 import { PRIORITY_META, SIZE_LABELS, SIZE_ORDER } from '@/lib/defaults';
+import { formatBucketSummary, resolveByIds } from '@/lib/filters';
+import { createEmptyTaskDraft, normalizeTaskDraft, toggleDraftId, type TaskDraft } from '@/lib/taskDraft';
 import { cn, formatDisplayDate, formatDisplayTime, formatDuration, todayDateString } from '@/lib/utils';
 import type {
   AppSettings,
@@ -20,7 +22,6 @@ import type {
   RecurrenceFrequency,
   Tag,
   TaskPriority,
-  TaskSize,
 } from '@/types/domain';
 import type { NewTaskInput } from '@/db/repository';
 
@@ -49,82 +50,44 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
   compact = false,
   onSubmitted,
 }) => {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [calendarIds, setCalendarIds] = useState<string[]>(
-    settings.defaultCalendarId && calendars.some((c) => c.id === settings.defaultCalendarId)
-      ? [settings.defaultCalendarId]
-      : calendars[0]
-        ? [calendars[0].id]
-        : []
+  const [draft, setDraft] = useState<TaskDraft>(() =>
+    createEmptyTaskDraft(settings, calendars, { date: initialDate, time: initialTime })
   );
-  const [tagIds, setTagIds] = useState<string[]>([]);
-  const [date, setDate] = useState<string | null>(initialDate ?? todayDateString());
-  const [time, setTime] = useState<string | null>(initialTime);
-  const [size, setSize] = useState<TaskSize>('M');
-  const [priority, setPriority] = useState<TaskPriority>('none');
-  const [recurrenceFreq, setRecurrenceFreq] = useState<RecurrenceFrequency>('none');
-  const [recurrenceInterval, setRecurrenceInterval] = useState(1);
   const [newTagName, setNewTagName] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const toggleId = (list: string[], id: string) =>
-    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  const patchDraft = (patch: Partial<TaskDraft>) =>
+    setDraft((prev) => ({ ...prev, ...patch }));
 
   const handleCreateQuickTag = async () => {
     const trimmed = newTagName.trim();
     if (!trimmed) return;
     const created = await onCreateTag(trimmed);
-    setTagIds((prev) => [...prev, created.id]);
+    setDraft((prev) => ({ ...prev, tagIds: [...prev.tagIds, created.id] }));
     setNewTagName('');
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!title.trim() || submitting) return;
+    const normalized = normalizeTaskDraft(draft);
+    if (!normalized || submitting) return;
     setSubmitting(true);
     try {
-      await onAddTask({
-        title: title.trim(),
-        description: description.trim(),
-        calendarIds,
-        tagIds,
-        date,
-        time,
-        size,
-        priority,
-        recurrence: {
-          frequency: recurrenceFreq,
-          interval: Math.max(1, recurrenceInterval),
-          endDate: null,
-        },
-      });
-      setTitle('');
-      setDescription('');
-      setTagIds([]);
-      setTime(null);
-      setPriority('none');
-      setRecurrenceFreq('none');
-      setRecurrenceInterval(1);
+      await onAddTask(normalized);
+      setDraft((prev) => ({
+        ...createEmptyTaskDraft(settings, calendars, { date: prev.date, time: null }),
+        calendarIds: prev.calendarIds,
+        size: prev.size,
+      }));
       onSubmitted?.();
     } finally {
       setSubmitting(false);
     }
   };
 
-  const calSummary = (() => {
-    if (calendarIds.length === 0) return 'Calendar';
-    const first = calendars.find((c) => c.id === calendarIds[0]);
-    if (!first) return 'Calendar';
-    return calendarIds.length > 1 ? `${first.name} +${calendarIds.length - 1}` : first.name;
-  })();
-
-  const tagSummary = (() => {
-    if (tagIds.length === 0) return 'Tags';
-    const first = tags.find((t) => t.id === tagIds[0]);
-    if (!first) return 'Tags';
-    return tagIds.length > 1 ? `${first.name} +${tagIds.length - 1}` : first.name;
-  })();
+  const { title, description, calendarIds, tagIds, date, time, size, priority, recurrenceFreq, recurrenceInterval } = draft;
+  const calSummary = formatBucketSummary(resolveByIds(calendarIds, calendars), 'Calendar');
+  const tagSummary = formatBucketSummary(resolveByIds(tagIds, tags), 'Tags');
 
   const pillClass = compact
     ? 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-line/70 bg-surface-muted/60 px-2.5 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink cursor-pointer'
@@ -141,7 +104,7 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
         <input
           ref={titleInputRef}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => patchDraft({ title: e.target.value })}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               void handleSubmit();
@@ -152,7 +115,7 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
         />
         <textarea
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => patchDraft({ description: e.target.value })}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               void handleSubmit();
@@ -187,7 +150,9 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
                   >
                     <Checkbox
                       checked={calendarIds.includes(cal.id)}
-                      onCheckedChange={() => setCalendarIds((prev) => toggleId(prev, cal.id))}
+                      onCheckedChange={() =>
+                        setDraft((prev) => ({ ...prev, calendarIds: toggleDraftId(prev.calendarIds, cal.id) }))
+                      }
                     />
                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: cal.color }} />
                     <span className="truncate text-ink">{cal.name}</span>
@@ -218,7 +183,9 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
                   >
                     <Checkbox
                       checked={tagIds.includes(tag.id)}
-                      onCheckedChange={() => setTagIds((prev) => toggleId(prev, tag.id))}
+                      onCheckedChange={() =>
+                        setDraft((prev) => ({ ...prev, tagIds: toggleDraftId(prev.tagIds, tag.id) }))
+                      }
                     />
                     <span className="h-2 w-2 rounded-full" style={{ backgroundColor: tag.color }} />
                     <span className="truncate text-ink">{tag.name}</span>
@@ -258,14 +225,14 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
               <input
                 type="date"
                 value={date ?? ''}
-                onChange={(e) => setDate(e.target.value || null)}
+                onChange={(e) => patchDraft({ date: e.target.value || null })}
                 className="h-8 w-full rounded-lg border border-line bg-surface px-2 text-xs text-ink focus:outline-none"
               />
               <div className="flex gap-1.5">
-                <Button type="button" variant="secondary" size="sm" className="flex-1" onClick={() => setDate(todayDateString())}>
+                <Button type="button" variant="secondary" size="sm" className="flex-1" onClick={() => patchDraft({ date: todayDateString() })}>
                   Today
                 </Button>
-                <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={() => setDate(null)}>
+                <Button type="button" variant="ghost" size="sm" className="flex-1" onClick={() => patchDraft({ date: null })}>
                   Clear
                 </Button>
               </div>
@@ -285,10 +252,10 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
               <input
                 type="time"
                 value={time ?? ''}
-                onChange={(e) => setTime(e.target.value || null)}
+                onChange={(e) => patchDraft({ time: e.target.value || null })}
                 className="h-8 w-full rounded-lg border border-line bg-surface px-2 text-xs text-ink focus:outline-none"
               />
-              <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => setTime(null)}>
+              <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => patchDraft({ time: null })}>
                 Clear time
               </Button>
             </PopoverContent>
@@ -308,7 +275,7 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
                 <button
                   key={s}
                   type="button"
-                  onClick={() => setSize(s)}
+                  onClick={() => patchDraft({ size: s })}
                   className={cn(
                     'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs hover:bg-surface-hover cursor-pointer',
                     size === s && 'bg-surface-muted font-semibold text-ink'
@@ -337,7 +304,7 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
                 <button
                   key={p}
                   type="button"
-                  onClick={() => setPriority(p)}
+                  onClick={() => patchDraft({ priority: p })}
                   className={cn(
                     'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-surface-hover cursor-pointer',
                     priority === p && 'bg-surface-muted font-semibold'
@@ -364,7 +331,7 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
                   <button
                     key={f}
                     type="button"
-                    onClick={() => setRecurrenceFreq(f)}
+                    onClick={() => patchDraft({ recurrenceFreq: f })}
                     className={cn(
                       'rounded-md px-2 py-1 text-xs capitalize hover:bg-surface-hover cursor-pointer',
                       recurrenceFreq === f ? 'bg-accent text-accent-foreground' : 'bg-surface-muted text-ink'
@@ -382,7 +349,7 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
                     min={1}
                     max={365}
                     value={recurrenceInterval}
-                    onChange={(e) => setRecurrenceInterval(Math.max(1, Number(e.target.value) || 1))}
+                    onChange={(e) => patchDraft({ recurrenceInterval: Math.max(1, Number(e.target.value) || 1) })}
                     className="h-7 w-16 rounded-md border border-line bg-surface px-2 text-xs text-ink"
                   />
                   <span className="text-xs text-ink-muted">

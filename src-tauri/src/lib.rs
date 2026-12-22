@@ -3,12 +3,15 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     AppHandle, Manager,
 };
+
+static OAUTH_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize)]
 struct OAuthCallbackResult {
@@ -66,32 +69,30 @@ fn parse_query_params(request_target: &str) -> HashMap<String, String> {
             continue;
         }
         if let Some((k, v)) = pair.split_once('=') {
-            params.insert(percent_decode(k), percent_decode(v));
+            params.entry(percent_decode(k)).or_insert_with(|| percent_decode(v));
         }
     }
     params
 }
 
+fn escape_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn open_system_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        // Prefer Google Chrome when it is actively running so sign-in reuses the
-        // user's active session; otherwise fall back to the macOS default browser.
-        let chrome_running = Command::new("pgrep")
-            .args(["-x", "Google Chrome"])
-            .output()
-            .map(|out| out.status.success())
-            .unwrap_or(false);
-
-        if chrome_running {
-            let opened = Command::new("open")
-                .args(["-a", "Google Chrome", url])
-                .spawn();
-            if opened.is_ok() {
-                return Ok(());
-            }
-        }
-
         Command::new("open")
             .arg(url)
             .spawn()
@@ -114,23 +115,67 @@ fn open_system_browser(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn focus_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 fn html_response(title: &str, message: &str, is_error: bool) -> String {
+    let status = if is_error {
+        "400 Bad Request"
+    } else {
+        "200 OK"
+    };
     let accent = if is_error { "#dc2626" } else { "#1e2530" };
+    let safe_title = escape_html(title);
+    let safe_message = escape_html(message);
     let body = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title>\
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{safe_title}</title>\
         <style>body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;\
         background:#eef1f6;color:#1e2530;display:flex;align-items:center;justify-content:center;\
         min-height:100vh;margin:0;}}.card{{background:#fff;border:1px solid #e2e7ef;\
         border-radius:14px;padding:36px 40px;max-width:420px;text-align:center;\
         box-shadow:0 8px 24px -16px rgba(15,23,42,.2);}}h1{{font-size:20px;letter-spacing:.18em;\
         margin:0 0 12px;color:{accent};}}p{{font-size:14px;color:#5a6577;line-height:1.5;margin:0;}}</style>\
-        </head><body><div class=\"card\"><h1>{title}</h1><p>{message}</p></div></body></html>"
+        </head><body><div class=\"card\"><h1>{safe_title}</h1><p>{safe_message}</p></div></body></html>"
     );
     format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     )
+}
+
+/// Validates loopback query params in canonical order matching TS: error -> state -> code.
+fn validate_callback_params(
+    params: &HashMap<String, String>,
+    expected_state: &str,
+) -> Result<String, (String, String)> {
+    if let Some(err) = params.get("error") {
+        let msg = params
+            .get("error_description")
+            .cloned()
+            .unwrap_or_else(|| err.clone());
+        return Err(("SIGN-IN CANCELLED".to_string(), msg));
+    }
+
+    let returned_state = params.get("state").map(String::as_str).unwrap_or("");
+    if returned_state != expected_state {
+        return Err((
+            "SECURITY CHECK FAILED".to_string(),
+            "OAuth state mismatch. Please retry signing in from Protask.".to_string(),
+        ));
+    }
+
+    match params.get("code") {
+        Some(c) if !c.is_empty() => Ok(c.clone()),
+        _ => Err((
+            "SIGN-IN INCOMPLETE".to_string(),
+            "No authorization code was returned. Please try again in Protask.".to_string(),
+        )),
+    }
 }
 
 #[tauri::command]
@@ -141,6 +186,8 @@ async fn google_oauth_loopback(
     code_challenge: String,
     state: String,
 ) -> Result<OAuthCallbackResult, String> {
+    let generation = OAUTH_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<OAuthCallbackResult, String> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .map_err(|e| format!("Failed to start local OAuth listener: {}", e))?;
@@ -166,6 +213,9 @@ async fn google_oauth_loopback(
 
         let deadline = Instant::now() + Duration::from_secs(180);
         loop {
+            if OAUTH_GENERATION.load(Ordering::SeqCst) != generation {
+                return Err("Google sign-in was superseded by a newer attempt.".to_string());
+            }
             if Instant::now() > deadline {
                 return Err("Google sign-in timed out after 3 minutes.".to_string());
             }
@@ -182,7 +232,6 @@ async fn google_oauth_loopback(
                     let first_line = req.lines().next().unwrap_or("");
                     let target = first_line.split_whitespace().nth(1).unwrap_or("/");
 
-                    // Ignore browser favicon or unrelated probes
                     if target.starts_with("/favicon") {
                         let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
                         let _ = stream.flush();
@@ -190,52 +239,24 @@ async fn google_oauth_loopback(
                     }
 
                     let params = parse_query_params(target);
-                    if let Some(err) = params.get("error") {
-                        let msg = params
-                            .get("error_description")
-                            .cloned()
-                            .unwrap_or_else(|| err.clone());
-                        let resp = html_response("SIGN-IN CANCELLED", &msg, true);
-                        let _ = stream.write_all(resp.as_bytes());
-                        let _ = stream.flush();
-                        return Err(format!("Google sign-in failed: {}", msg));
-                    }
-
-                    let returned_state = params.get("state").cloned().unwrap_or_default();
-                    let code = match params.get("code") {
-                        Some(c) if !c.is_empty() => c.clone(),
-                        _ => {
+                    match validate_callback_params(&params, &state) {
+                        Ok(code) => {
                             let resp = html_response(
-                                "SIGN-IN INCOMPLETE",
-                                "No authorization code was returned. Please try again in Protask.",
-                                true,
+                                "PROTASK CONNECTED",
+                                "You are signed in with Google Drive sync. You can close this tab and return to Protask.",
+                                false,
                             );
                             let _ = stream.write_all(resp.as_bytes());
                             let _ = stream.flush();
-                            continue;
+                            return Ok(OAuthCallbackResult { code, redirect_uri });
                         }
-                    };
-
-                    if returned_state != state {
-                        let resp = html_response(
-                            "SECURITY CHECK FAILED",
-                            "OAuth state mismatch. Please retry signing in from Protask.",
-                            true,
-                        );
-                        let _ = stream.write_all(resp.as_bytes());
-                        let _ = stream.flush();
-                        return Err("OAuth state mismatch detected. Please try again.".to_string());
+                        Err((title, msg)) => {
+                            let resp = html_response(&title, &msg, true);
+                            let _ = stream.write_all(resp.as_bytes());
+                            let _ = stream.flush();
+                            return Err(msg);
+                        }
                     }
-
-                    let resp = html_response(
-                        "PROTASK CONNECTED",
-                        "You are signed in with Google Drive sync. You can close this tab and return to Protask.",
-                        false,
-                    );
-                    let _ = stream.write_all(resp.as_bytes());
-                    let _ = stream.flush();
-
-                    return Ok(OAuthCallbackResult { code, redirect_uri });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(120));
@@ -249,11 +270,7 @@ async fn google_oauth_loopback(
     .await
     .map_err(|e| format!("OAuth task panicked: {}", e))?;
 
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-
+    focus_main_window(&app);
     result
 }
 
@@ -270,15 +287,8 @@ pub fn run() {
             let _tray = TrayIconBuilder::new()
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                    "quit" => {
-                        app.exit(0);
-                    }
+                    "show" => focus_main_window(app),
+                    "quit" => app.exit(0),
                     _ => {}
                 })
                 .build(app)?;
@@ -287,4 +297,32 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Protask");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_html_in_responses() {
+        let resp = html_response("ERR", "<script>alert(1)</script>", true);
+        assert!(resp.starts_with("HTTP/1.1 400 Bad Request"));
+        assert!(!resp.contains("<script>"));
+        assert!(resp.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    }
+
+    #[test]
+    fn validates_callback_params_in_canonical_order() {
+        let mut params = HashMap::new();
+        params.insert("state".to_string(), "wrong".to_string());
+        let err = validate_callback_params(&params, "expected").unwrap_err();
+        assert!(err.1.contains("state mismatch"));
+
+        params.insert("state".to_string(), "expected".to_string());
+        let err = validate_callback_params(&params, "expected").unwrap_err();
+        assert!(err.1.contains("No authorization code"));
+
+        params.insert("code".to_string(), "xyz".to_string());
+        assert_eq!(validate_callback_params(&params, "expected").unwrap(), "xyz");
+    }
 }

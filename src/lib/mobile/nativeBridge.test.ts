@@ -71,10 +71,10 @@ describe('widget snapshot builder', () => {
 
     const payload = buildWidgetSnapshotPayload(tasks, calendars, settings, '2026-12-22');
 
-    expect(payload.view).toBe('week');
+    expect(payload.widgetView).toBe('week');
     expect(payload.theme).toBe('dark');
-    expect(payload.transparency).toBe('frosted');
-    expect(payload.fontSize).toBe('large');
+    expect(payload.widgetTransparency).toBe('frosted');
+    expect(payload.widgetFontSize).toBe('large');
     expect(payload.views.today.tasks.map((t) => t.id)).toEqual(['overdue', 'today-later', 'done-today']);
     expect(payload.views.week.tasks.map((t) => t.id)).toEqual([
       'overdue',
@@ -89,8 +89,7 @@ describe('widget snapshot builder', () => {
       'next-month',
       'done-today',
     ]);
-    expect(payload.tasks.map((t) => t.id)).toEqual(payload.views.week.tasks.map((t) => t.id));
-    expect(payload.views.week.remainingCount).toBe(3);
+    expect(payload.views[payload.widgetView].remainingCount).toBe(3);
     expect(payload.views.week.tasks[0]).toMatchObject({
       isOverdue: true,
       overdueLabel: 'Overdue · Dec 21',
@@ -114,9 +113,10 @@ describe('widget snapshot builder', () => {
     ];
 
     const payload = buildWidgetSnapshotPayload(tasks, calendars, settings, '2026-12-22');
-    expect(payload.tasks.map((t) => t.id)).toEqual(['1']);
-    expect(payload.remainingCount).toBe(1);
-    expect(payload.completedCount).toBe(1);
+    const active = payload.views[payload.widgetView];
+    expect(active.tasks.map((t) => t.id)).toEqual(['1']);
+    expect(active.remainingCount).toBe(1);
+    expect(active.completedCount).toBe(1);
   });
 
   it('resolves match-app widget theme from app theme', () => {

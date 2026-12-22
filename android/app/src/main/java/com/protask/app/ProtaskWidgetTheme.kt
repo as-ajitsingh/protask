@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class WidgetTypography(
@@ -36,31 +35,30 @@ internal data class WidgetPalette(
     val typography: WidgetTypography,
 )
 
-internal data class WidgetTaskRow(
-    val id: String,
-    val title: String,
-    val dateLabel: String,
-    val time: String,
-    val isOverdue: Boolean,
-    val overdueLabel: String,
-    val calendarName: String,
-    val calendarColor: String,
-    val priorityColor: String,
-    val subtasksDone: Int,
-    val subtasksTotal: Int,
-    val completed: Boolean,
-)
-
 internal object ProtaskWidgetTheme {
-    const val PREFS_NAME = "protask_widget_prefs"
-    const val KEY_PAYLOAD = "today_payload"
-    const val KEY_PENDING_TOGGLES = "pending_toggles"
-    const val KEY_PENDING_SETTINGS = "pending_widget_settings"
+    const val DEFAULT_CALENDAR_COLOR_HEX = "#3B82F6"
+    val DEFAULT_CALENDAR_COLOR: Int = Color.parseColor(DEFAULT_CALENDAR_COLOR_HEX)
 
-    fun resolveView(json: JSONObject?): String {
-        val v = json?.optString("view", "today") ?: "today"
-        return if (v == "today" || v == "week" || v == "all") v else "today"
-    }
+    private val DARK_INK = Color.parseColor("#F1F5F9")
+    private val DARK_MUTED = Color.parseColor("#A3B0C2")
+    private val DARK_SUBTLE = Color.parseColor("#718096")
+    private val DARK_BORDER = Color.parseColor("#283141")
+    private val DARK_ON_ACCENT = Color.parseColor("#0F131A")
+    private val DARK_OVERDUE = Color.parseColor("#FCA5A5")
+
+    private val LIGHT_INK = Color.parseColor("#1E2530")
+    private val LIGHT_MUTED = Color.parseColor("#5A6577")
+    private val LIGHT_SUBTLE = Color.parseColor("#8B95A5")
+    private val LIGHT_BORDER = Color.parseColor("#E2E7EF")
+    private val LIGHT_ON_ACCENT = Color.parseColor("#FFFFFF")
+    private val LIGHT_OVERDUE = Color.parseColor("#DC2626")
+
+    fun resolveWidgetTheme(widgetTheme: String, appTheme: String): String =
+        if (widgetTheme == "match-app") appTheme else widgetTheme
+
+    fun isSystemDark(context: Context): Boolean =
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
     fun viewTitle(view: String): String = when (view) {
         "week" -> "Week"
@@ -74,12 +72,8 @@ internal object ProtaskWidgetTheme {
         else -> "All caught up for today"
     }
 
-    fun getActiveBucket(json: JSONObject?, view: String = resolveView(json)): JSONObject? {
-        if (json == null) return null
-        val viewsObj = json.optJSONObject("views")
-        val bucket = viewsObj?.optJSONObject(view)
-        return bucket ?: json
-    }
+    fun formatCountLabel(remaining: Int): String =
+        if (remaining == 0) "All done" else "$remaining left"
 
     fun resolveScaleCompensation(context: Context, appWidgetId: Int): Float {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return 1f
@@ -93,7 +87,7 @@ internal object ProtaskWidgetTheme {
     }
 
     fun resolveTypography(json: JSONObject?, scaleCompensation: Float = 1f): WidgetTypography {
-        val fontSize = json?.optString("fontSize", "medium") ?: "medium"
+        val fontSize = json?.optString("widgetFontSize", "medium") ?: "medium"
 
         val base = when (fontSize) {
             "small" -> WidgetTypography(
@@ -120,7 +114,7 @@ internal object ProtaskWidgetTheme {
                 taskTitleSp = 15.5f,
                 metaSp = 13f,
                 overdueSp = 12.5f,
-                emptyTitleSp = 15.5f,
+                emptyTitleSp = 15f,
                 emptySubtitleSp = 13.5f,
             )
         }
@@ -145,15 +139,12 @@ internal object ProtaskWidgetTheme {
 
     fun resolvePalette(context: Context, json: JSONObject?, scaleCompensation: Float = 1f): WidgetPalette {
         val themeMode = resolveEffectiveThemeMode(json)
-        val transparency = json?.optString("transparency", "subtle") ?: "subtle"
-
-        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        val transparency = json?.optString("widgetTransparency", "subtle") ?: "subtle"
 
         val isDark = when (themeMode) {
             "dark" -> true
             "light" -> false
-            else -> systemDark
+            else -> isSystemDark(context)
         }
 
         val bgRes = if (isDark) {
@@ -184,13 +175,13 @@ internal object ProtaskWidgetTheme {
                 overdueBgRes = R.drawable.widget_overdue_dark,
                 checkboxUncheckedRes = R.drawable.widget_checkbox_unchecked_dark,
                 checkboxCheckedRes = R.drawable.widget_checkbox_checked_dark,
-                inkColor = Color.parseColor("#F1F5F9"),
-                mutedColor = Color.parseColor("#A3B0C2"),
-                subtleColor = Color.parseColor("#718096"),
-                borderColor = Color.parseColor("#283141"),
-                addIconTint = Color.parseColor("#0F131A"),
-                checkIconTint = Color.parseColor("#0F131A"),
-                overdueTextColor = Color.parseColor("#FCA5A5"),
+                inkColor = DARK_INK,
+                mutedColor = DARK_MUTED,
+                subtleColor = DARK_SUBTLE,
+                borderColor = DARK_BORDER,
+                addIconTint = DARK_ON_ACCENT,
+                checkIconTint = DARK_ON_ACCENT,
+                overdueTextColor = DARK_OVERDUE,
                 typography = typography,
             )
         } else {
@@ -203,158 +194,24 @@ internal object ProtaskWidgetTheme {
                 overdueBgRes = R.drawable.widget_overdue_light,
                 checkboxUncheckedRes = R.drawable.widget_checkbox_unchecked_light,
                 checkboxCheckedRes = R.drawable.widget_checkbox_checked_light,
-                inkColor = Color.parseColor("#1E2530"),
-                mutedColor = Color.parseColor("#5A6577"),
-                subtleColor = Color.parseColor("#8B95A5"),
-                borderColor = Color.parseColor("#E2E7EF"),
-                addIconTint = Color.parseColor("#FFFFFF"),
-                checkIconTint = Color.parseColor("#FFFFFF"),
-                overdueTextColor = Color.parseColor("#DC2626"),
+                inkColor = LIGHT_INK,
+                mutedColor = LIGHT_MUTED,
+                subtleColor = LIGHT_SUBTLE,
+                borderColor = LIGHT_BORDER,
+                addIconTint = LIGHT_ON_ACCENT,
+                checkIconTint = LIGHT_ON_ACCENT,
+                overdueTextColor = LIGHT_OVERDUE,
                 typography = typography,
             )
         }
     }
 
-    fun parseTasks(json: JSONObject?, view: String = resolveView(json)): List<WidgetTaskRow> {
-        val bucket = getActiveBucket(json, view)
-        val arr = bucket?.optJSONArray("tasks") ?: return emptyList()
-        val list = ArrayList<WidgetTaskRow>(arr.length())
-        for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            list.add(
-                WidgetTaskRow(
-                    id = item.optString("id", ""),
-                    title = item.optString("title", ""),
-                    dateLabel = item.optString("dateLabel", ""),
-                    time = item.optString("time", ""),
-                    isOverdue = item.optBoolean("isOverdue", false),
-                    overdueLabel = item.optString("overdueLabel", ""),
-                    calendarName = item.optString("calendarName", ""),
-                    calendarColor = item.optString("calendarColor", item.optString("color", "#3B82F6")),
-                    priorityColor = item.optString("priorityColor", ""),
-                    subtasksDone = item.optInt("subtasksDone", 0),
-                    subtasksTotal = item.optInt("subtasksTotal", 0),
-                    completed = item.optBoolean("completed", false),
-                )
-            )
-        }
-        return list
-    }
-
-    fun parseColorSafe(hex: String, fallback: Int): Int {
+    fun parseColorSafe(hex: String, fallback: Int = DEFAULT_CALENDAR_COLOR): Int {
         if (hex.isBlank()) return fallback
         return try {
             Color.parseColor(hex)
         } catch (_: IllegalArgumentException) {
             fallback
         }
-    }
-
-    fun readPayloadJson(context: Context): JSONObject? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_PAYLOAD, null) ?: return null
-        if (raw.isBlank()) return null
-        return try {
-            JSONObject(raw)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun syncTopLevelFromView(payloadJson: JSONObject, view: String) {
-        payloadJson.put("view", view)
-        val bucket = payloadJson.optJSONObject("views")?.optJSONObject(view) ?: return
-        payloadJson.put("totalCount", bucket.optInt("totalCount", 0))
-        payloadJson.put("remainingCount", bucket.optInt("remainingCount", 0))
-        payloadJson.put("completedCount", bucket.optInt("completedCount", 0))
-        payloadJson.put("tasks", bucket.optJSONArray("tasks") ?: JSONArray())
-    }
-
-    fun applyPendingSettingsOverride(context: Context, payloadJson: JSONObject): JSONObject {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val rawOverride = prefs.getString(KEY_PENDING_SETTINGS, null) ?: return payloadJson
-        if (rawOverride.isBlank()) return payloadJson
-        return try {
-            val ov = JSONObject(rawOverride)
-            val appTheme = payloadJson.optString("appTheme", "system")
-            if (ov.has("widgetView")) {
-                val wv = ov.optString("widgetView", "today")
-                syncTopLevelFromView(payloadJson, wv)
-            }
-            if (ov.has("widgetTheme")) {
-                val wt = ov.optString("widgetTheme", "match-app")
-                payloadJson.put("widgetTheme", wt)
-                payloadJson.put("theme", if (wt == "match-app") appTheme else wt)
-            }
-            if (ov.has("widgetTransparency")) {
-                payloadJson.put("transparency", ov.optString("widgetTransparency", "subtle"))
-            }
-            if (ov.has("widgetFontSize")) {
-                payloadJson.put("fontSize", ov.optString("widgetFontSize", "medium"))
-            }
-            payloadJson
-        } catch (_: Exception) {
-            payloadJson
-        }
-    }
-
-    fun saveNativeWidgetSettings(
-        context: Context,
-        widgetView: String,
-        widgetTheme: String,
-        transparency: String,
-        fontSize: String,
-    ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val overrideObj = JSONObject().apply {
-            put("widgetView", widgetView)
-            put("widgetTheme", widgetTheme)
-            put("widgetTransparency", transparency)
-            put("widgetFontSize", fontSize)
-        }
-
-        val payload = readPayloadJson(context) ?: JSONObject().apply {
-            put("appTheme", "system")
-            put("remainingCount", 0)
-            put("completedCount", 0)
-            put("showCompleted", true)
-            put("tasks", JSONArray())
-        }
-        val appTheme = payload.optString("appTheme", "system")
-        syncTopLevelFromView(payload, widgetView)
-        payload.put("widgetTheme", widgetTheme)
-        payload.put("theme", if (widgetTheme == "match-app") appTheme else widgetTheme)
-        payload.put("transparency", transparency)
-        payload.put("fontSize", fontSize)
-
-        prefs.edit()
-            .putString(KEY_PENDING_SETTINGS, overrideObj.toString())
-            .putString(KEY_PAYLOAD, payload.toString())
-            .apply()
-    }
-
-    fun recordPendingToggle(context: Context, taskId: String, completed: Boolean) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_PENDING_TOGGLES, null)
-        val arr = try {
-            if (raw.isNullOrBlank()) JSONArray() else JSONArray(raw)
-        } catch (_: Exception) {
-            JSONArray()
-        }
-
-        val next = JSONArray()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            if (obj.optString("id") != taskId) {
-                next.put(obj)
-            }
-        }
-        next.put(
-            JSONObject().apply {
-                put("id", taskId)
-                put("completed", completed)
-            }
-        )
-        prefs.edit().putString(KEY_PENDING_TOGGLES, next.toString()).apply()
     }
 }

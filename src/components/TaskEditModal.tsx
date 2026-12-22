@@ -5,12 +5,18 @@ import { Checkbox } from '@/components/ui/Controls';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { Input, Textarea } from '@/components/ui/Input';
 import { PRIORITY_META, SIZE_LABELS, SIZE_ORDER } from '@/lib/defaults';
-import { cn, formatDuration, uid } from '@/lib/utils';
+import {
+  appendSubtask,
+  createTaskDraftFromTask,
+  normalizeTaskDraft,
+  toggleDraftId,
+  type TaskDraft,
+} from '@/lib/taskDraft';
+import { cn, formatDuration } from '@/lib/utils';
 import type {
   AppSettings,
   CalendarBucket,
   RecurrenceFrequency,
-  Subtask,
   Tag,
   Task,
   TaskPriority,
@@ -38,50 +44,43 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
   onDelete,
   onCreateTag,
 }) => {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [calendarIds, setCalendarIds] = useState<string[]>([]);
-  const [tagIds, setTagIds] = useState<string[]>([]);
-  const [date, setDate] = useState<string>('');
-  const [time, setTime] = useState<string>('');
-  const [size, setSize] = useState<TaskSize>('M');
-  const [durationOverride, setDurationOverride] = useState<string>('');
-  const [priority, setPriority] = useState<TaskPriority>('none');
-  const [subtasks, setSubtasks] = useState<Subtask[]>([]);
+  const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [newSubtask, setNewSubtask] = useState('');
   const [newTag, setNewTag] = useState('');
-  const [freq, setFreq] = useState<RecurrenceFrequency>('none');
-  const [interval, setInterval] = useState(1);
-  const [endDate, setEndDate] = useState('');
 
   useEffect(() => {
-    if (!task) return;
-    setTitle(task.title);
-    setDescription(task.description);
-    setCalendarIds(task.calendarIds);
-    setTagIds(task.tagIds);
-    setDate(task.date ?? '');
-    setTime(task.time ?? '');
-    setSize(task.size);
-    setDurationOverride(task.durationMinutes ? String(task.durationMinutes) : '');
-    setPriority(task.priority);
-    setSubtasks(task.subtasks ?? []);
-    setFreq(task.recurrence?.frequency ?? 'none');
-    setInterval(task.recurrence?.interval ?? 1);
-    setEndDate(task.recurrence?.endDate ?? '');
+    if (!task) {
+      setDraft(null);
+      return;
+    }
+    setDraft(createTaskDraftFromTask(task));
     setNewSubtask('');
     setNewTag('');
   }, [task]);
 
-  if (!task) return null;
+  if (!task || !draft) return null;
 
-  const toggleId = (list: string[], id: string) =>
-    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  const patchDraft = (patch: Partial<TaskDraft>) =>
+    setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+
+  const {
+    title,
+    description,
+    calendarIds,
+    tagIds,
+    size,
+    durationOverride,
+    priority,
+    subtasks,
+    recurrenceFreq: freq,
+    recurrenceInterval: interval,
+    recurrenceEndDate: endDate,
+  } = draft;
+  const date = draft.date ?? '';
+  const time = draft.time ?? '';
 
   const handleAddSubtask = () => {
-    const trimmed = newSubtask.trim();
-    if (!trimmed) return;
-    setSubtasks((prev) => [...prev, { id: uid(), title: trimmed, completed: false }]);
+    setDraft((prev) => (prev ? { ...prev, subtasks: appendSubtask(prev.subtasks, newSubtask) } : prev));
     setNewSubtask('');
   };
 
@@ -89,30 +88,14 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     const trimmed = newTag.trim();
     if (!trimmed) return;
     const created = await onCreateTag(trimmed);
-    setTagIds((prev) => [...prev, created.id]);
+    setDraft((prev) => (prev ? { ...prev, tagIds: [...prev.tagIds, created.id] } : prev));
     setNewTag('');
   };
 
   const handleSave = async () => {
-    if (!title.trim()) return;
-    const parsedOverride = durationOverride.trim() ? Math.max(5, Number(durationOverride) || 0) : null;
-    await onSave(task.id, {
-      title: title.trim(),
-      description: description.trim(),
-      calendarIds,
-      tagIds,
-      date: date || null,
-      time: time || null,
-      size,
-      durationMinutes: parsedOverride,
-      priority,
-      subtasks,
-      recurrence: {
-        frequency: freq,
-        interval: Math.max(1, interval || 1),
-        endDate: freq === 'none' ? null : endDate || null,
-      },
-    });
+    const normalized = normalizeTaskDraft(draft);
+    if (!normalized) return;
+    await onSave(task.id, normalized);
     onClose();
   };
 
@@ -127,13 +110,13 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
           <div className="space-y-2.5">
             <Input
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => patchDraft({ title: e.target.value })}
               placeholder="Task title"
               className="text-sm font-medium"
             />
             <Textarea
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => patchDraft({ description: e.target.value })}
               rows={3}
               placeholder="Add notes or description…"
             />
@@ -143,17 +126,17 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="space-y-1">
               <span className="text-[11px] font-medium text-ink-muted">Date</span>
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-8 text-xs" />
+              <Input type="date" value={date} onChange={(e) => patchDraft({ date: e.target.value || null })} className="h-8 text-xs" />
             </label>
             <label className="space-y-1">
               <span className="text-[11px] font-medium text-ink-muted">Time</span>
-              <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="h-8 text-xs" />
+              <Input type="time" value={time} onChange={(e) => patchDraft({ time: e.target.value || null })} className="h-8 text-xs" />
             </label>
             <label className="space-y-1">
               <span className="text-[11px] font-medium text-ink-muted">Size</span>
               <select
                 value={size}
-                onChange={(e) => setSize(e.target.value as TaskSize)}
+                onChange={(e) => patchDraft({ size: e.target.value as TaskSize })}
                 className="h-8 w-full rounded-lg border border-line bg-surface px-2 text-xs text-ink"
               >
                 {SIZE_ORDER.map((s) => (
@@ -171,7 +154,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                 step={5}
                 placeholder={String(settings.sizeDurations[size])}
                 value={durationOverride}
-                onChange={(e) => setDurationOverride(e.target.value)}
+                onChange={(e) => patchDraft({ durationOverride: e.target.value })}
                 className="h-8 text-xs"
               />
             </label>
@@ -186,7 +169,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                   <button
                     key={p}
                     type="button"
-                    onClick={() => setPriority(p)}
+                    onClick={() => patchDraft({ priority: p })}
                     className={cn(
                       'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer',
                       priority === p
@@ -209,7 +192,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
               <div className="flex items-center gap-1.5">
                 <select
                   value={freq}
-                  onChange={(e) => setFreq(e.target.value as RecurrenceFrequency)}
+                  onChange={(e) => patchDraft({ recurrenceFreq: e.target.value as RecurrenceFrequency })}
                   className="h-8 flex-1 rounded-lg border border-line bg-surface px-2 text-xs text-ink"
                 >
                   <option value="none">Does not repeat</option>
@@ -223,7 +206,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                     min={1}
                     max={365}
                     value={interval}
-                    onChange={(e) => setInterval(Math.max(1, Number(e.target.value) || 1))}
+                    onChange={(e) => patchDraft({ recurrenceInterval: Math.max(1, Number(e.target.value) || 1) })}
                     className="h-8 w-16 text-xs"
                     title="Repeat interval"
                   />
@@ -234,7 +217,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                   <Input
                     type="date"
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => patchDraft({ recurrenceEndDate: e.target.value })}
                     placeholder="End date (optional)"
                     className="h-7 text-[11px]"
                   />
@@ -253,7 +236,11 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                   <button
                     key={cal.id}
                     type="button"
-                    onClick={() => setCalendarIds((prev) => toggleId(prev, cal.id))}
+                    onClick={() =>
+                      setDraft((prev) =>
+                        prev ? { ...prev, calendarIds: toggleDraftId(prev.calendarIds, cal.id) } : prev
+                      )
+                    }
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                       active
@@ -280,7 +267,9 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                   <button
                     key={tag.id}
                     type="button"
-                    onClick={() => setTagIds((prev) => toggleId(prev, tag.id))}
+                    onClick={() =>
+                      setDraft((prev) => (prev ? { ...prev, tagIds: toggleDraftId(prev.tagIds, tag.id) } : prev))
+                    }
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                       active
@@ -327,8 +316,15 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                   <Checkbox
                     checked={st.completed}
                     onCheckedChange={() =>
-                      setSubtasks((prev) =>
-                        prev.map((item) => (item.id === st.id ? { ...item, completed: !item.completed } : item))
+                      setDraft((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              subtasks: prev.subtasks.map((item) =>
+                                item.id === st.id ? { ...item, completed: !item.completed } : item
+                              ),
+                            }
+                          : prev
                       )
                     }
                   />
@@ -342,7 +338,11 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setSubtasks((prev) => prev.filter((item) => item.id !== st.id))}
+                    onClick={() =>
+                      setDraft((prev) =>
+                        prev ? { ...prev, subtasks: prev.subtasks.filter((item) => item.id !== st.id) } : prev
+                      )
+                    }
                     className="rounded p-1 text-ink-subtle hover:text-danger cursor-pointer"
                     aria-label="Remove subtask"
                   >

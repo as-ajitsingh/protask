@@ -17,6 +17,8 @@ import {
   listBackups,
   saveRollingBackup,
   uploadSnapshot,
+  type DriveFileMeta,
+  type UploadResult,
 } from '@/lib/sync/driveClient';
 import { mergeSnapshots } from '@/lib/sync/merge';
 import type { DriveBackupItem, DriveSnapshot, SyncState, UserProfile } from '@/types/domain';
@@ -26,9 +28,114 @@ const DEFAULT_DEBOUNCE_MS = 800;
 const AUTO_SYNC_COOLDOWN_MS = 3000;
 const POLL_INTERVAL_MS = 15_000;
 
+export interface SyncMetaRecord {
+  driveFileId: string | null;
+  driveFolderId: string | null;
+  driveBackupsFolderId: string | null;
+  lastRemoteModifiedTime: string | null;
+  localDirty: boolean;
+  lastSyncedAt: string | null;
+  lastBackupAt: string | null;
+}
+
+export interface SyncStoreAdapter {
+  exportSnapshot(): Promise<DriveSnapshot>;
+  applySnapshot(snapshot: DriveSnapshot, notify?: boolean): Promise<void>;
+  getDeviceId(): Promise<string>;
+  getSyncMeta(): Promise<SyncMetaRecord>;
+  setSyncMeta(patch: Partial<SyncMetaRecord>): Promise<void>;
+  getUserProfile(): Promise<UserProfile | null>;
+  setUserProfile(profile: UserProfile | null): Promise<void>;
+}
+
+export interface SyncRemoteAdapter {
+  getFileMetadata(token: string, fileId: string): Promise<DriveFileMeta | null>;
+  ensureFolders(
+    token: string,
+    cachedFolderId?: string | null,
+    cachedBackupsFolderId?: string | null
+  ): Promise<{ folderId: string; backupsFolderId: string }>;
+  findDataFile(token: string, folderId: string): Promise<{ id: string; modifiedTime: string | null } | null>;
+  downloadSnapshot(token: string, fileId: string): Promise<DriveSnapshot>;
+  uploadSnapshot(
+    token: string,
+    folderId: string,
+    fileId: string | null,
+    snapshot: DriveSnapshot
+  ): Promise<UploadResult>;
+  listBackups(token: string, backupsFolderId: string): Promise<DriveBackupItem[]>;
+  saveRollingBackup(token: string, backupsFolderId: string, snapshot: DriveSnapshot): Promise<void>;
+  isAuthError(err: unknown): boolean;
+}
+
+export interface SyncEnvironment {
+  isOnline(): boolean;
+  isPageActive(): boolean;
+  nowMs(): number;
+  nowIso(): string;
+  isTokenExpired(user: UserProfile): boolean;
+  refreshToken(user: UserProfile): Promise<UserProfile | null>;
+}
+
+export interface SyncEngineDeps {
+  store: SyncStoreAdapter;
+  remote: SyncRemoteAdapter;
+  env: SyncEnvironment;
+}
+
 type StateListener = (state: SyncState) => void;
 
-class SyncEngine {
+export interface SyncEngineInstance {
+  getState(): SyncState;
+  subscribe(listener: StateListener): () => void;
+  hydrate(): Promise<void>;
+  markDirtyAndSchedule(delayMs?: number): void;
+  scheduleSync(delayMs?: number): void;
+  startPolling(intervalMs?: number): void;
+  stopPolling(): void;
+  syncNow(forceBackup?: boolean, manual?: boolean, silent?: boolean): Promise<boolean>;
+  fetchBackups(): Promise<DriveBackupItem[]>;
+  restoreFromBackup(backupId: string): Promise<DriveSnapshot>;
+}
+
+export const defaultStoreAdapter: SyncStoreAdapter = {
+  exportSnapshot,
+  applySnapshot,
+  getDeviceId,
+  getSyncMeta,
+  setSyncMeta,
+  getUserProfile,
+  setUserProfile,
+};
+
+export const defaultRemoteAdapter: SyncRemoteAdapter = {
+  getFileMetadata,
+  ensureFolders: ensureProtaskFolders,
+  findDataFile,
+  downloadSnapshot,
+  uploadSnapshot,
+  listBackups,
+  saveRollingBackup,
+  isAuthError: (err) => err instanceof DriveAuthError,
+};
+
+export const defaultSyncEnvironment: SyncEnvironment = {
+  isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine),
+  isPageActive: () => {
+    if (typeof document === 'undefined') return true;
+    return document.visibilityState === 'visible' && document.hasFocus();
+  },
+  nowMs: () => Date.now(),
+  nowIso: () => new Date().toISOString(),
+  isTokenExpired,
+  refreshToken: refreshGoogleAccessToken,
+};
+
+export class SyncEngine implements SyncEngineInstance {
+  private readonly store: SyncStoreAdapter;
+  private readonly remote: SyncRemoteAdapter;
+  private readonly env: SyncEnvironment;
+
   private listeners = new Set<StateListener>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -42,6 +149,12 @@ class SyncEngine {
     driveFileId: null,
     driveFolderId: null,
   };
+
+  constructor(deps: SyncEngineDeps) {
+    this.store = deps.store;
+    this.remote = deps.remote;
+    this.env = deps.env;
+  }
 
   getState(): SyncState {
     return this.state;
@@ -61,12 +174,12 @@ class SyncEngine {
   }
 
   private async ensureFreshToken(user: UserProfile): Promise<UserProfile | null> {
-    if (!isTokenExpired(user) && user.accessToken) return user;
+    if (!this.env.isTokenExpired(user) && user.accessToken) return user;
     if (!user.refreshToken) return null;
     try {
-      const refreshed = await refreshGoogleAccessToken(user);
+      const refreshed = await this.env.refreshToken(user);
       if (!refreshed) return null;
-      await setUserProfile(refreshed);
+      await this.store.setUserProfile(refreshed);
       return refreshed;
     } catch {
       return null;
@@ -74,17 +187,17 @@ class SyncEngine {
   }
 
   async hydrate(): Promise<void> {
-    const meta = await getSyncMeta();
-    const user = await getUserProfile();
+    const meta = await this.store.getSyncMeta();
+    const user = await this.store.getUserProfile();
     this.emit({
       driveFileId: meta.driveFileId,
       driveFolderId: meta.driveFolderId,
       lastSyncedAt: meta.lastSyncedAt,
       status:
         user?.mode === 'google'
-          ? isTokenExpired(user) && !user.refreshToken
+          ? this.env.isTokenExpired(user) && !user.refreshToken
             ? 'auth-required'
-            : navigator.onLine
+            : this.env.isOnline()
               ? 'idle'
               : 'offline'
           : 'idle',
@@ -93,7 +206,7 @@ class SyncEngine {
 
   markDirtyAndSchedule(delayMs = DEFAULT_DEBOUNCE_MS): void {
     this.mutationSeq += 1;
-    void setSyncMeta({ localDirty: true });
+    void this.store.setSyncMeta({ localDirty: true });
     this.scheduleSync(delayMs);
   }
 
@@ -105,16 +218,10 @@ class SyncEngine {
     }, delayMs);
   }
 
-  /**
-   * Starts a lightweight metadata poll every 15s while the app is open & focused.
-   * Works identically across Web, Desktop (Tauri), and Mobile (Capacitor).
-   */
   startPolling(intervalMs = POLL_INTERVAL_MS): void {
     this.stopPolling();
     this.pollTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (typeof document !== 'undefined' && !document.hasFocus()) return;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (!this.env.isPageActive() || !this.env.isOnline()) return;
       void this.syncNow(false, false, true);
     }, intervalMs);
   }
@@ -123,6 +230,10 @@ class SyncEngine {
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
+    }
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
     }
   }
 
@@ -135,9 +246,9 @@ class SyncEngine {
   ): void {
     void (async () => {
       try {
-        const folders = await ensureProtaskFolders(token, folderId, backupsFolderId);
-        await saveRollingBackup(token, folders.backupsFolderId, snapshot);
-        await setSyncMeta({
+        const folders = await this.remote.ensureFolders(token, folderId, backupsFolderId);
+        await this.remote.saveRollingBackup(token, folders.backupsFolderId, snapshot);
+        await this.store.setSyncMeta({
           driveFolderId: folders.folderId,
           driveBackupsFolderId: folders.backupsFolderId,
           lastBackupAt: syncedAt,
@@ -150,16 +261,16 @@ class SyncEngine {
 
   async syncNow(forceBackup = false, manual = true, silent = false): Promise<boolean> {
     if (this.running) return false;
-    if (!manual && !forceBackup && Date.now() - this.lastCompletedAtMs < AUTO_SYNC_COOLDOWN_MS) {
+    if (!manual && !forceBackup && this.env.nowMs() - this.lastCompletedAtMs < AUTO_SYNC_COOLDOWN_MS) {
       return false;
     }
 
-    let user = await getUserProfile();
+    let user = await this.store.getUserProfile();
     if (!user || user.mode !== 'google') {
       this.emit({ status: 'idle', error: null });
       return false;
     }
-    if (!navigator.onLine) {
+    if (!this.env.isOnline()) {
       this.emit({ status: 'offline', error: 'You are offline. Changes are saved locally.' });
       return false;
     }
@@ -178,7 +289,7 @@ class SyncEngine {
 
     try {
       const token = user.accessToken!;
-      const meta = await getSyncMeta();
+      const meta = await this.store.getSyncMeta();
       let folderId = meta.driveFolderId;
       let backupsFolderId = meta.driveBackupsFolderId;
       let fileId = meta.driveFileId;
@@ -190,7 +301,7 @@ class SyncEngine {
 
       // FAST PATH: single tiny metadata check when fileId is cached
       if (fileId) {
-        const remoteMeta = await getFileMetadata(token, fileId);
+        const remoteMeta = await this.remote.getFileMetadata(token, fileId);
         if (!remoteMeta || remoteMeta.trashed) {
           // File was deleted/trashed in Drive — fall back to folder recovery
           fileId = null;
@@ -201,10 +312,9 @@ class SyncEngine {
           remoteChanged =
             !remoteModifiedTime || remoteMeta.modifiedTime !== remoteModifiedTime;
           if (!remoteChanged && !localDirty && !forceBackup) {
-            // Nothing changed locally or remotely — done in 1 HTTP call!
-            const syncedAt = new Date().toISOString();
-            await setSyncMeta({ lastSyncedAt: syncedAt });
-            this.lastCompletedAtMs = Date.now();
+            const syncedAt = this.env.nowIso();
+            await this.store.setSyncMeta({ lastSyncedAt: syncedAt });
+            this.lastCompletedAtMs = this.env.nowMs();
             this.emit({ status: 'synced', lastSyncedAt: syncedAt, error: null });
             return true;
           }
@@ -217,10 +327,10 @@ class SyncEngine {
 
       // First-time setup or recovery: discover/create Drive folder & data file
       if (!fileId) {
-        const folders = await ensureProtaskFolders(token, folderId, backupsFolderId);
+        const folders = await this.remote.ensureFolders(token, folderId, backupsFolderId);
         folderId = folders.folderId;
         backupsFolderId = folders.backupsFolderId;
-        const found = await findDataFile(token, folderId);
+        const found = await this.remote.findDataFile(token, folderId);
         if (found) {
           fileId = found.id;
           remoteModifiedTime = found.modifiedTime;
@@ -228,49 +338,48 @@ class SyncEngine {
         }
       }
 
-      // FAST PUSH: local changed, remote unchanged -> skip download & merge!
+      // FAST PUSH: local changed, remote unchanged -> skip download & merge
       if (fileId && !remoteChanged && localDirty) {
-        const localSnapshot = await exportSnapshot();
-        const uploaded = await uploadSnapshot(token, folderId ?? '', fileId, localSnapshot);
+        const localSnapshot = await this.store.exportSnapshot();
+        const uploaded = await this.remote.uploadSnapshot(token, folderId ?? '', fileId, localSnapshot);
         fileId = uploaded.id;
         remoteModifiedTime = uploaded.modifiedTime ?? remoteModifiedTime;
         finalSnapshot = localSnapshot;
       } else if (fileId && remoteChanged) {
         // FULL MERGE: remote changed on another device (or first sync)
         const [localSnapshot, remoteSnapshot, deviceId] = await Promise.all([
-          exportSnapshot(),
-          downloadSnapshot(token, fileId),
-          getDeviceId(),
+          this.store.exportSnapshot(),
+          this.remote.downloadSnapshot(token, fileId),
+          this.store.getDeviceId(),
         ]);
         const mergedResult = mergeSnapshots(localSnapshot, remoteSnapshot, deviceId);
         finalSnapshot = mergedResult.merged;
 
-        // Only rewrite IndexedDB if remote actually carried newer/missing records
         if (mergedResult.remoteHadUpdates) {
-          await applySnapshot(finalSnapshot, false);
+          await this.store.applySnapshot(finalSnapshot, false);
         }
 
         if (mergedResult.localNeedsPush || localDirty) {
-          const uploaded = await uploadSnapshot(token, folderId ?? '', fileId, finalSnapshot);
+          const uploaded = await this.remote.uploadSnapshot(token, folderId ?? '', fileId, finalSnapshot);
           fileId = uploaded.id;
           remoteModifiedTime = uploaded.modifiedTime ?? remoteModifiedTime;
         }
       } else {
         // Brand-new remote file creation
-        const folders = await ensureProtaskFolders(token, folderId, backupsFolderId);
+        const folders = await this.remote.ensureFolders(token, folderId, backupsFolderId);
         folderId = folders.folderId;
         backupsFolderId = folders.backupsFolderId;
-        const localSnapshot = await exportSnapshot();
-        const uploaded = await uploadSnapshot(token, folderId, null, localSnapshot);
+        const localSnapshot = await this.store.exportSnapshot();
+        const uploaded = await this.remote.uploadSnapshot(token, folderId, null, localSnapshot);
         fileId = uploaded.id;
         remoteModifiedTime = uploaded.modifiedTime;
         finalSnapshot = localSnapshot;
       }
 
-      const syncedAt = new Date().toISOString();
+      const syncedAt = this.env.nowIso();
       const editedDuringSync = this.mutationSeq !== seqAtStart;
 
-      await setSyncMeta({
+      await this.store.setSyncMeta({
         driveFolderId: folderId,
         driveBackupsFolderId: backupsFolderId,
         driveFileId: fileId,
@@ -279,7 +388,7 @@ class SyncEngine {
         lastSyncedAt: syncedAt,
       });
 
-      this.lastCompletedAtMs = Date.now();
+      this.lastCompletedAtMs = this.env.nowMs();
       this.emit({
         status: 'synced',
         driveFolderId: folderId,
@@ -288,21 +397,22 @@ class SyncEngine {
         error: null,
       });
 
-      // Run rolling backup in the background AFTER marking UI synced
       const lastBackupMs = meta.lastBackupAt ? Date.parse(meta.lastBackupAt) : 0;
-      if (finalSnapshot && (forceBackup || Date.now() - lastBackupMs > BACKUP_INTERVAL_MS)) {
+      if (finalSnapshot && (forceBackup || this.env.nowMs() - lastBackupMs > BACKUP_INTERVAL_MS)) {
         this.queueBackgroundBackup(token, folderId, backupsFolderId, finalSnapshot, syncedAt);
       }
 
-      // If the user made another edit while syncing, push it cleanly right after
       if (editedDuringSync) {
         this.scheduleSync(400);
       }
 
       return true;
     } catch (err) {
-      if (err instanceof DriveAuthError) {
-        this.emit({ status: 'auth-required', error: err.message });
+      if (this.remote.isAuthError(err)) {
+        this.emit({
+          status: 'auth-required',
+          error: err instanceof Error ? err.message : 'Session expired. Reconnect Google to sync.',
+        });
       } else {
         this.emit({
           status: 'error',
@@ -316,38 +426,38 @@ class SyncEngine {
   }
 
   async fetchBackups(): Promise<DriveBackupItem[]> {
-    const rawUser = await getUserProfile();
+    const rawUser = await this.store.getUserProfile();
     const user = rawUser ? await this.ensureFreshToken(rawUser) : null;
     if (!user?.accessToken) {
       throw new DriveAuthError();
     }
-    const meta = await getSyncMeta();
-    const { folderId, backupsFolderId } = await ensureProtaskFolders(
+    const meta = await this.store.getSyncMeta();
+    const { folderId, backupsFolderId } = await this.remote.ensureFolders(
       user.accessToken,
       meta.driveFolderId,
       meta.driveBackupsFolderId
     );
-    await setSyncMeta({ driveFolderId: folderId, driveBackupsFolderId: backupsFolderId });
-    return listBackups(user.accessToken, backupsFolderId);
+    await this.store.setSyncMeta({ driveFolderId: folderId, driveBackupsFolderId: backupsFolderId });
+    return this.remote.listBackups(user.accessToken, backupsFolderId);
   }
 
-  async restoreFromBackup(backupId: string): Promise<void> {
-    const rawUser = await getUserProfile();
+  async restoreFromBackup(backupId: string): Promise<DriveSnapshot> {
+    const rawUser = await this.store.getUserProfile();
     const user = rawUser ? await this.ensureFreshToken(rawUser) : null;
     if (!user?.accessToken) {
       throw new DriveAuthError();
     }
-    const snapshot = await downloadSnapshot(user.accessToken, backupId);
-    await applySnapshot(snapshot, false);
-    const meta = await getSyncMeta();
-    const { folderId, backupsFolderId } = await ensureProtaskFolders(
+    const snapshot = await this.remote.downloadSnapshot(user.accessToken, backupId);
+    await this.store.applySnapshot(snapshot, false);
+    const meta = await this.store.getSyncMeta();
+    const { folderId, backupsFolderId } = await this.remote.ensureFolders(
       user.accessToken,
       meta.driveFolderId,
       meta.driveBackupsFolderId
     );
-    const uploaded = await uploadSnapshot(user.accessToken, folderId, meta.driveFileId, snapshot);
-    const syncedAt = new Date().toISOString();
-    await setSyncMeta({
+    const uploaded = await this.remote.uploadSnapshot(user.accessToken, folderId, meta.driveFileId, snapshot);
+    const syncedAt = this.env.nowIso();
+    await this.store.setSyncMeta({
       driveFolderId: folderId,
       driveBackupsFolderId: backupsFolderId,
       driveFileId: uploaded.id,
@@ -355,7 +465,7 @@ class SyncEngine {
       localDirty: false,
       lastSyncedAt: syncedAt,
     });
-    this.lastCompletedAtMs = Date.now();
+    this.lastCompletedAtMs = this.env.nowMs();
     this.emit({
       status: 'synced',
       lastSyncedAt: syncedAt,
@@ -363,7 +473,16 @@ class SyncEngine {
       driveFolderId: folderId,
       error: null,
     });
+    return snapshot;
   }
 }
 
-export const syncEngine = new SyncEngine();
+export function createSyncEngine(deps?: Partial<SyncEngineDeps>): SyncEngine {
+  return new SyncEngine({
+    store: deps?.store ?? defaultStoreAdapter,
+    remote: deps?.remote ?? defaultRemoteAdapter,
+    env: deps?.env ?? defaultSyncEnvironment,
+  });
+}
+
+export const syncEngine = createSyncEngine();

@@ -2,7 +2,6 @@ package com.protask.app
 
 import android.appwidget.AppWidgetManager
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -41,8 +40,7 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
 
         setContentView(R.layout.activity_protask_widget_configure)
 
-        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        val systemDark = ProtaskWidgetTheme.isSystemDark(this)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !systemDark
 
         loadExistingSettings()
@@ -51,13 +49,22 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
     }
 
     private fun loadExistingSettings() {
-        val payload = ProtaskWidgetTheme.readPayloadJson(this)
+        val payload = WidgetStore.readPayload(this)
         if (payload != null) {
             appTheme = payload.optString("appTheme", "system")
-            selectedView = ProtaskWidgetTheme.resolveView(payload)
+            selectedView = WidgetStore.resolveView(payload)
             selectedTheme = payload.optString("widgetTheme", "match-app")
-            selectedTransparency = payload.optString("transparency", "subtle")
-            selectedFontSize = payload.optString("fontSize", "medium")
+            selectedTransparency = payload.optString("widgetTransparency", "subtle")
+            selectedFontSize = payload.optString("widgetFontSize", "medium")
+        }
+    }
+
+    private fun bindPillGroup(group: Map<String, TextView>, onSelect: (String) -> Unit) {
+        group.forEach { (key, view) ->
+            view.setOnClickListener {
+                onSelect(key)
+                renderControlsAndPreview()
+            }
         }
     }
 
@@ -65,8 +72,7 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_cancel).setOnClickListener { finish() }
 
         val doneBtn = findViewById<TextView>(R.id.btn_done)
-        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        val systemDark = ProtaskWidgetTheme.isSystemDark(this)
         doneBtn.setBackgroundResource(if (systemDark) R.drawable.widget_add_dark else R.drawable.widget_add_light)
         doneBtn.setTextColor(Color.parseColor(if (systemDark) "#0F131A" else "#FFFFFF"))
         doneBtn.setOnClickListener { saveAndFinish() }
@@ -94,47 +100,26 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
             "large" to findViewById(R.id.opt_size_large),
         )
 
-        viewButtons.forEach { (key, view) ->
-            view.setOnClickListener {
-                selectedView = key
-                renderControlsAndPreview()
-            }
-        }
-        themeButtons.forEach { (key, view) ->
-            view.setOnClickListener {
-                selectedTheme = key
-                renderControlsAndPreview()
-            }
-        }
-        transparencyButtons.forEach { (key, view) ->
-            view.setOnClickListener {
-                selectedTransparency = key
-                renderControlsAndPreview()
-            }
-        }
-        sizeButtons.forEach { (key, view) ->
-            view.setOnClickListener {
-                selectedFontSize = key
-                renderControlsAndPreview()
-            }
-        }
+        bindPillGroup(viewButtons) { selectedView = it }
+        bindPillGroup(themeButtons) { selectedTheme = it }
+        bindPillGroup(transparencyButtons) { selectedTransparency = it }
+        bindPillGroup(sizeButtons) { selectedFontSize = it }
     }
 
     private fun renderControlsAndPreview() {
-        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        val systemDark = ProtaskWidgetTheme.isSystemDark(this)
 
         stylePillGroup(viewButtons, selectedView, systemDark)
         stylePillGroup(themeButtons, selectedTheme, systemDark)
         stylePillGroup(transparencyButtons, selectedTransparency, systemDark)
         stylePillGroup(sizeButtons, selectedFontSize, systemDark)
 
-        val resolvedTheme = if (selectedTheme == "match-app") appTheme else selectedTheme
+        val resolvedTheme = ProtaskWidgetTheme.resolveWidgetTheme(selectedTheme, appTheme)
         val previewJson = JSONObject().apply {
-            put("view", selectedView)
+            put("widgetView", selectedView)
             put("theme", resolvedTheme)
-            put("transparency", selectedTransparency)
-            put("fontSize", selectedFontSize)
+            put("widgetTransparency", selectedTransparency)
+            put("widgetFontSize", selectedFontSize)
         }
         val palette = ProtaskWidgetTheme.resolvePalette(this, previewJson)
         val typo = palette.typography
@@ -147,12 +132,12 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
         headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, typo.headerTitleSp)
         headerTitle.setTextColor(palette.inkColor)
 
-        val savedPayload = ProtaskWidgetTheme.readPayloadJson(this)
-        val bucket = ProtaskWidgetTheme.getActiveBucket(savedPayload, selectedView)
+        val savedPayload = WidgetStore.readPayload(this)
+        val bucket = WidgetStore.getActiveBucket(savedPayload, selectedView)
         val previewRemaining = bucket?.optInt("remainingCount", 2) ?: 2
 
         val countView = findViewById<TextView>(R.id.preview_count)
-        countView.text = if (previewRemaining == 0) "All done" else "$previewRemaining left"
+        countView.text = ProtaskWidgetTheme.formatCountLabel(previewRemaining)
         countView.setBackgroundResource(palette.pillBgRes)
         countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, typo.countSp)
         countView.setTextColor(palette.mutedColor)
@@ -212,12 +197,12 @@ class ProtaskWidgetConfigureActivity : AppCompatActivity() {
     }
 
     private fun saveAndFinish() {
-        ProtaskWidgetTheme.saveNativeWidgetSettings(
+        WidgetStore.saveNativeSettings(
             context = this,
             widgetView = selectedView,
             widgetTheme = selectedTheme,
-            transparency = selectedTransparency,
-            fontSize = selectedFontSize,
+            widgetTransparency = selectedTransparency,
+            widgetFontSize = selectedFontSize,
         )
         ProtaskWidgetProvider.refreshAll(this)
 

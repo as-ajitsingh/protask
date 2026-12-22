@@ -8,8 +8,11 @@ const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
 ].join(' ');
 
+export type GooglePromptMode = 'consent' | 'select_account' | '';
+
 interface GoogleTokenResponse {
   access_token?: string;
+  refresh_token?: string;
   expires_in?: number;
   error?: string;
   error_description?: string;
@@ -102,6 +105,12 @@ function base64UrlEncode(buffer: ArrayBuffer): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+function randomState(): string {
+  const stateBytes = new Uint8Array(16);
+  crypto.getRandomValues(stateBytes);
+  return base64UrlEncode(stateBytes.buffer);
+}
+
 /**
  * Generates PKCE code verifier & S256 challenge for zero-backend native OAuth (Tauri / Capacitor).
  */
@@ -113,15 +122,18 @@ export async function createPkcePair(): Promise<{ verifier: string; challenge: s
   return { verifier, challenge: base64UrlEncode(digest) };
 }
 
-export async function buildNativeAuthUrl(redirectUri: string, clientId: string): Promise<{
+export async function buildNativeAuthUrl(
+  redirectUri: string,
+  clientId: string,
+  prompt: GooglePromptMode = 'consent'
+): Promise<{
   url: string;
   verifier: string;
+  challenge: string;
   state: string;
 }> {
   const { verifier, challenge } = await createPkcePair();
-  const stateBytes = new Uint8Array(16);
-  crypto.getRandomValues(stateBytes);
-  const state = base64UrlEncode(stateBytes.buffer);
+  const state = randomState();
 
   const params = new URLSearchParams({
     client_id: clientId,
@@ -131,14 +143,43 @@ export async function buildNativeAuthUrl(redirectUri: string, clientId: string):
     code_challenge: challenge,
     code_challenge_method: 'S256',
     access_type: 'offline',
-    prompt: 'consent',
     state,
   });
+  if (prompt) {
+    params.set('prompt', prompt);
+  }
   return {
     url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
     verifier,
+    challenge,
     state,
   };
+}
+
+/**
+ * Single canonical OAuth callback validator shared across native platforms.
+ * Order: error -> state mismatch -> missing code.
+ */
+export function validateOAuthCallbackUrl(url: string, expectedState: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('Malformed OAuth redirect URL.');
+  }
+  const err = parsed.searchParams.get('error');
+  if (err) {
+    throw new Error(parsed.searchParams.get('error_description') || err);
+  }
+  const returnedState = parsed.searchParams.get('state') ?? '';
+  if (returnedState !== expectedState) {
+    throw new Error('OAuth state mismatch. Please retry signing in.');
+  }
+  const authCode = parsed.searchParams.get('code');
+  if (!authCode) {
+    throw new Error('No authorization code returned by Google.');
+  }
+  return authCode;
 }
 
 export async function fetchGoogleUserInfo(accessToken: string): Promise<{
@@ -157,6 +198,23 @@ export async function fetchGoogleUserInfo(accessToken: string): Promise<{
     email: data.email ?? '',
     name: data.name ?? data.email ?? 'Google User',
     picture: data.picture,
+  };
+}
+
+async function buildGoogleProfileFromTokens(tokens: {
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: number;
+}): Promise<UserProfile> {
+  const info = await fetchGoogleUserInfo(tokens.access_token);
+  return {
+    mode: 'google',
+    email: info.email,
+    name: info.name,
+    picture: info.picture,
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
   };
 }
 
@@ -184,14 +242,7 @@ async function exchangeOAuthCode(params: {
     body: body.toString(),
   });
 
-  const data = (await res.json()) as {
-    access_token?: string;
-    refresh_token?: string;
-    expires_in?: number;
-    error?: string;
-    error_description?: string;
-  };
-
+  const data = (await res.json()) as GoogleTokenResponse;
   if (!res.ok || !data.access_token) {
     const desc = data.error_description || data.error || `Token exchange failed (${res.status})`;
     if (desc.toLowerCase().includes('client_secret is missing')) {
@@ -241,154 +292,106 @@ export async function refreshGoogleAccessToken(profile: UserProfile): Promise<Us
   };
 }
 
-async function signInWithGoogleTauri(clientId: string): Promise<UserProfile> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  const { verifier, challenge } = await createPkcePair();
-  const stateBytes = new Uint8Array(16);
-  crypto.getRandomValues(stateBytes);
-  const state = base64UrlEncode(stateBytes.buffer);
+interface PkceTransport {
+  authorize(params: {
+    clientId: string;
+    scope: string;
+    challenge: string;
+    state: string;
+    authUrl: string;
+  }): Promise<{ code: string; redirectUri: string }>;
+  clientSecret?: string;
+}
 
-  const callback = await invoke<{ code: string; redirect_uri: string }>('google_oauth_loopback', {
+async function signInWithPkceTransport(
+  clientId: string,
+  redirectUri: string,
+  transport: PkceTransport,
+  prompt: GooglePromptMode = 'consent'
+): Promise<UserProfile> {
+  const { url, verifier, challenge, state } = await buildNativeAuthUrl(redirectUri, clientId, prompt);
+  const callback = await transport.authorize({
     clientId,
     scope: GOOGLE_SCOPES,
-    codeChallenge: challenge,
+    challenge,
     state,
+    authUrl: url,
   });
 
-  const desktopSecret = import.meta.env.VITE_GOOGLE_CLIENT_SECRET_DESKTOP?.trim() || undefined;
   const tokens = await exchangeOAuthCode({
     clientId,
     code: callback.code,
     codeVerifier: verifier,
-    redirectUri: callback.redirect_uri,
-    clientSecret: desktopSecret,
+    redirectUri: callback.redirectUri,
+    clientSecret: transport.clientSecret,
   });
 
-  const info = await fetchGoogleUserInfo(tokens.access_token);
-  return {
-    mode: 'google',
-    email: info.email,
-    name: info.name,
-    picture: info.picture,
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-  };
+  return buildGoogleProfileFromTokens(tokens);
 }
 
-async function signInWithGoogleCapacitor(clientId: string): Promise<UserProfile> {
-  const { App } = await import('@capacitor/app');
-  const { Browser } = await import('@capacitor/browser');
-
-  const clientPrefix = clientId.replace(/\.apps\.googleusercontent\.com$/i, '');
-  const redirectUri = `com.googleusercontent.apps.${clientPrefix}:/oauth2redirect`;
-
-  const { verifier, challenge } = await createPkcePair();
-  const stateBytes = new Uint8Array(16);
-  crypto.getRandomValues(stateBytes);
-  const state = base64UrlEncode(stateBytes.buffer);
-
-  const authParams = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    scope: GOOGLE_SCOPES,
-    code_challenge: challenge,
-    code_challenge_method: 'S256',
-    access_type: 'offline',
-    prompt: 'consent',
-    state,
-  });
-  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`;
-
-  const code = await new Promise<string>((resolve, reject) => {
-    let settled = false;
-    let handle: { remove: () => Promise<void> } | null = null;
-
-    const cleanup = () => {
-      clearTimeout(timeout);
-      if (handle) void handle.remove();
-      void Browser.close().catch(() => {});
-    };
-
-    const timeout = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(new Error('Google sign-in timed out. Please try again.'));
-    }, 180_000);
-
-    void App.addListener('appUrlOpen', ({ url }) => {
-      if (settled || !url.startsWith(`com.googleusercontent.apps.${clientPrefix}:`)) return;
-      settled = true;
-      cleanup();
-      try {
-        const parsed = new URL(url);
-        const err = parsed.searchParams.get('error');
-        if (err) {
-          reject(new Error(parsed.searchParams.get('error_description') || err));
-          return;
-        }
-        const returnedState = parsed.searchParams.get('state') ?? '';
-        if (returnedState !== state) {
-          reject(new Error('OAuth state mismatch. Please retry signing in.'));
-          return;
-        }
-        const authCode = parsed.searchParams.get('code');
-        if (!authCode) {
-          reject(new Error('No authorization code returned by Google.'));
-          return;
-        }
-        resolve(authCode);
-      } catch {
-        reject(new Error('Malformed OAuth redirect URL.'));
-      }
-    }).then((l) => {
-      handle = l;
-      void Browser.open({ url: authUrl }).catch((err) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(err instanceof Error ? err : new Error('Could not open browser for sign-in.'));
-      });
+const tauriTransport: PkceTransport = {
+  clientSecret: import.meta.env.VITE_GOOGLE_CLIENT_SECRET_DESKTOP?.trim() || undefined,
+  async authorize({ clientId, scope, challenge, state }) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const callback = await invoke<{ code: string; redirect_uri: string }>('google_oauth_loopback', {
+      clientId,
+      scope,
+      codeChallenge: challenge,
+      state,
     });
-  });
+    return { code: callback.code, redirectUri: callback.redirect_uri };
+  },
+};
 
-  const tokens = await exchangeOAuthCode({
-    clientId,
-    code,
-    codeVerifier: verifier,
-    redirectUri,
-  });
-
-  const info = await fetchGoogleUserInfo(tokens.access_token);
+function createCapacitorTransport(clientPrefix: string, redirectUri: string): PkceTransport {
   return {
-    mode: 'google',
-    email: info.email,
-    name: info.name,
-    picture: info.picture,
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+    async authorize({ authUrl, state }) {
+      const { App } = await import('@capacitor/app');
+      const { Browser } = await import('@capacitor/browser');
+
+      const code = await new Promise<string>((resolve, reject) => {
+        let settled = false;
+        let handle: { remove: () => Promise<void> } | null = null;
+
+        const cleanup = () => {
+          clearTimeout(timeout);
+          if (handle) void handle.remove();
+          void Browser.close().catch(() => {});
+        };
+
+        const timeout = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error('Google sign-in timed out. Please try again.'));
+        }, 180_000);
+
+        void App.addListener('appUrlOpen', ({ url }) => {
+          if (settled || !url.startsWith(`com.googleusercontent.apps.${clientPrefix}:`)) return;
+          settled = true;
+          cleanup();
+          try {
+            resolve(validateOAuthCallbackUrl(url, state));
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error('Malformed OAuth redirect URL.'));
+          }
+        }).then((l) => {
+          handle = l;
+          void Browser.open({ url: authUrl }).catch((err) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(err instanceof Error ? err : new Error('Could not open browser for sign-in.'));
+          });
+        });
+      });
+
+      return { code, redirectUri };
+    },
   };
 }
 
-export async function signInWithGoogle(promptMode: 'consent' | 'select_account' | '' = 'select_account'): Promise<UserProfile> {
-  const clientId = getGoogleClientId();
-  if (!clientId) {
-    throw new Error(
-      'Google OAuth Client ID is not configured yet. Add VITE_GOOGLE_CLIENT_ID_ANDROID (or WEB/DESKTOP) to your .env file.'
-    );
-  }
-
-  const platform = detectPlatform();
-  if (platform === 'tauri') {
-    return signInWithGoogleTauri(clientId);
-  }
-  if (platform === 'capacitor') {
-    return signInWithGoogleCapacitor(clientId);
-  }
-
+async function signInWithWebGis(clientId: string, promptMode: GooglePromptMode): Promise<UserProfile> {
   await loadGoogleIdentityScript();
   const oauth2 = window.google?.accounts?.oauth2;
   if (!oauth2) {
@@ -418,17 +421,35 @@ export async function signInWithGoogle(promptMode: 'consent' | 'select_account' 
     throw new Error('Google did not return an access token.');
   }
 
-  const expiresIn = tokenResp.expires_in ?? 3600;
-  const info = await fetchGoogleUserInfo(tokenResp.access_token);
+  return buildGoogleProfileFromTokens({
+    access_token: tokenResp.access_token,
+    expires_in: tokenResp.expires_in,
+  });
+}
 
-  return {
-    mode: 'google',
-    email: info.email,
-    name: info.name,
-    picture: info.picture,
-    accessToken: tokenResp.access_token,
-    expiresAt: Date.now() + expiresIn * 1000,
-  };
+export async function signInWithGoogle(promptMode: GooglePromptMode = 'select_account'): Promise<UserProfile> {
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    throw new Error(
+      'Google OAuth Client ID is not configured yet. Add VITE_GOOGLE_CLIENT_ID_ANDROID (or WEB/DESKTOP) to your .env file.'
+    );
+  }
+
+  const platform = detectPlatform();
+  if (platform === 'tauri') {
+    return signInWithPkceTransport(clientId, 'http://127.0.0.1', tauriTransport, 'consent');
+  }
+  if (platform === 'capacitor') {
+    const clientPrefix = clientId.replace(/\.apps\.googleusercontent\.com$/i, '');
+    const redirectUri = `com.googleusercontent.apps.${clientPrefix}:/oauth2redirect`;
+    return signInWithPkceTransport(
+      clientId,
+      redirectUri,
+      createCapacitorTransport(clientPrefix, redirectUri),
+      'consent'
+    );
+  }
+  return signInWithWebGis(clientId, promptMode);
 }
 
 export function revokeGoogleToken(accessToken?: string): void {

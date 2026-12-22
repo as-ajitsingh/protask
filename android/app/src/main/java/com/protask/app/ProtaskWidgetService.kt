@@ -3,7 +3,6 @@ package com.protask.app
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Paint
 import android.util.TypedValue
 import android.view.View
@@ -41,10 +40,10 @@ private class ProtaskWidgetFactory(
     }
 
     private fun reloadData() {
-        val json = ProtaskWidgetTheme.readPayloadJson(context)
+        val json = WidgetStore.readPayload(context)
         val scale = ProtaskWidgetTheme.resolveScaleCompensation(context, appWidgetId)
         palette = ProtaskWidgetTheme.resolvePalette(context, json, scale)
-        tasks = ProtaskWidgetTheme.parseTasks(json)
+        tasks = WidgetStore.parseTasks(json)
     }
 
     override fun getCount(): Int = tasks.size
@@ -72,7 +71,7 @@ private class ProtaskWidgetFactory(
             views.setInt(
                 R.id.item_priority_dot,
                 "setColorFilter",
-                ProtaskWidgetTheme.parseColorSafe(item.priorityColor, Color.parseColor("#3B82F6"))
+                ProtaskWidgetTheme.parseColorSafe(item.priorityColor)
             )
         } else {
             views.setViewVisibility(R.id.item_priority_dot, View.GONE)
@@ -120,7 +119,7 @@ private class ProtaskWidgetFactory(
             views.setInt(
                 R.id.item_cal_dot,
                 "setColorFilter",
-                ProtaskWidgetTheme.parseColorSafe(item.calendarColor, Color.parseColor("#3B82F6"))
+                ProtaskWidgetTheme.parseColorSafe(item.calendarColor)
             )
             views.setTextViewText(R.id.item_cal_name, item.calendarName)
             views.setTextViewTextSize(R.id.item_cal_name, TypedValue.COMPLEX_UNIT_SP, typo.metaSp)
@@ -170,11 +169,7 @@ private class ProtaskWidgetFactory(
 
     override fun getViewTypeCount(): Int = 1
 
-    override fun getItemId(position: Int): Long {
-        if (position < 0 || position >= tasks.size) return position.toLong()
-        val key = "${tasks[position].id}:${palette.isDark}:${palette.typography.taskTitleSp}:${tasks[position].completed}"
-        return key.hashCode().toLong()
-    }
+    override fun getItemId(position: Int): Long = position.toLong()
 
     override fun hasStableIds(): Boolean = false
 }

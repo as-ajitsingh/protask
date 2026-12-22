@@ -215,21 +215,26 @@ export async function updateTask(id: string, patch: Partial<Task>): Promise<Task
   return updated;
 }
 
-export async function toggleTaskComplete(id: string): Promise<{ task: Task; spawned?: Task } | undefined> {
+export async function setTaskCompleted(
+  id: string,
+  completed: boolean
+): Promise<{ task: Task; spawned?: Task } | undefined> {
   const existing = await db.tasks.get(id);
   if (!existing) return undefined;
+  if (existing.completed === completed) {
+    return { task: existing };
+  }
   const ts = nowIso();
-  const nowCompleted = !existing.completed;
   const updated: Task = {
     ...existing,
-    completed: nowCompleted,
-    completedAt: nowCompleted ? ts : null,
+    completed,
+    completedAt: completed ? ts : null,
     updatedAt: ts,
   };
   await db.tasks.put(updated);
 
   let spawned: Task | undefined;
-  if (nowCompleted && existing.recurrence && existing.recurrence.frequency !== 'none') {
+  if (completed && existing.recurrence && existing.recurrence.frequency !== 'none') {
     const nextDate = getNextOccurrenceDate(existing.date, existing.recurrence);
     if (nextDate) {
       spawned = {
@@ -251,6 +256,12 @@ export async function toggleTaskComplete(id: string): Promise<{ task: Task; spaw
 
   notifyLocalChange();
   return { task: updated, spawned };
+}
+
+export async function toggleTaskComplete(id: string): Promise<{ task: Task; spawned?: Task } | undefined> {
+  const existing = await db.tasks.get(id);
+  if (!existing) return undefined;
+  return setTaskCompleted(id, !existing.completed);
 }
 
 export async function deleteTask(id: string): Promise<void> {

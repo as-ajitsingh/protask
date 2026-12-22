@@ -10,7 +10,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { PRIORITY_META, SIZE_LABELS } from '@/lib/defaults';
-import { getTaskDurationMinutes } from '@/lib/filters';
+import {
+  formatBucketSummary,
+  getTaskDurationMinutes,
+  resolveTaskCalendars,
+  resolveTaskTags,
+} from '@/lib/filters';
 import { formatRecurrenceLabel } from '@/lib/recurrence';
 import { cn, formatDisplayDate, formatDisplayTime, formatDuration } from '@/lib/utils';
 import type { AppSettings, CalendarBucket, Tag, Task } from '@/types/domain';
@@ -36,26 +41,15 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   onEdit,
   onDelete,
 }) => {
-  const matchedCalendars = task.calendarIds
-    .map((id) => calendars.find((c) => c.id === id))
-    .filter((c): c is CalendarBucket => Boolean(c));
-  const matchedTags = task.tagIds
-    .map((id) => tags.find((t) => t.id === id))
-    .filter((t): t is Tag => Boolean(t));
+  const matchedCalendars = resolveTaskCalendars(task, calendars);
+  const matchedTags = resolveTaskTags(task, tags);
 
   const doneSubtasks = task.subtasks.filter((s) => s.completed).length;
   const duration = getTaskDurationMinutes(task, settings);
   const compact = settings.density === 'compact';
 
-  const calLabel =
-    matchedCalendars.length > 0
-      ? `${matchedCalendars[0].name}${matchedCalendars.length > 1 ? ` +${matchedCalendars.length - 1}` : ''}`
-      : null;
-
-  const tagLabel =
-    matchedTags.length > 0
-      ? `${matchedTags[0].name}${matchedTags.length > 1 ? ` +${matchedTags.length - 1}` : ''}`
-      : null;
+  const calLabel = formatBucketSummary(matchedCalendars);
+  const tagLabel = formatBucketSummary(matchedTags);
 
   return (
     <article
