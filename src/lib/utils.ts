@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { format, isToday, isTomorrow, parseISO } from 'date-fns';
+import { addDays, format, isSameDay, parseISO } from 'date-fns';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -28,12 +28,17 @@ export function formatDuration(minutes: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-export function formatDisplayDate(dateStr: string | null, dateFormat: 'MMM d' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd' = 'MMM d'): string {
+export function formatDisplayDate(
+  dateStr: string | null,
+  dateFormat: 'MMM d' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd' = 'MMM d',
+  referenceDate?: Date
+): string {
   if (!dateStr) return '';
   try {
     const parsed = parseISO(dateStr);
-    if (isToday(parsed)) return 'Today';
-    if (isTomorrow(parsed)) return 'Tomorrow';
+    const ref = referenceDate ?? new Date();
+    if (isSameDay(parsed, ref)) return 'Today';
+    if (isSameDay(parsed, addDays(ref, 1))) return 'Tomorrow';
     return format(parsed, dateFormat);
   } catch {
     return dateStr;

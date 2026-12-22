@@ -1,7 +1,14 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { format, parseISO } from 'date-fns';
 import { PRIORITY_META } from '@/lib/defaults';
-import { matchesDateFilter } from '@/lib/filters';
+import {
+  DEFAULT_CALENDAR_COLOR,
+  countTaskBucket,
+  filterTasks,
+  isTaskOverdue,
+  resolveTaskCalendars,
+  sortTasks,
+} from '@/lib/filters';
 import { detectPlatform } from '@/lib/platform';
 import { formatDisplayDate, formatDisplayTime, todayDateString } from '@/lib/utils';
 import type {
@@ -9,7 +16,6 @@ import type {
   CalendarBucket,
   DriveSnapshot,
   Task,
-  TaskPriority,
   ThemeMode,
   WidgetFontSize,
   WidgetThemeMode,
@@ -48,14 +54,6 @@ interface ProtaskWidgetPlugin {
 const ProtaskWidget = registerPlugin<ProtaskWidgetPlugin>('ProtaskWidget');
 
 const PREFS_BACKUP_KEY = 'protask_snapshot_backup_v1';
-
-const PRIORITY_RANK: Record<TaskPriority, number> = {
-  urgent: 4,
-  high: 3,
-  medium: 2,
-  low: 1,
-  none: 0,
-};
 
 export async function syncStatusBarTheme(dark: boolean): Promise<void> {
   if (detectPlatform() !== 'capacitor') return;
@@ -179,40 +177,33 @@ function buildViewBucket(
   todayStr: string,
   referenceDate: Date
 ): WidgetViewBucket {
-  const allMatching = tasks.filter((t) => {
-    if (t.deletedAt || t.archivedAt) return false;
-    if (view === 'all') return true;
-    const isOverdue = Boolean(t.date && t.date < todayStr && !t.completed);
-    return isOverdue || matchesDateFilter(t, view, settings.startOfWeek, referenceDate);
+  const allMatching = filterTasks(tasks, {
+    dateFilter: view,
+    searchQuery: '',
+    showCompleted: true,
+    selectedCalendarId: null,
+    selectedTagId: null,
+    startOfWeekDay: settings.startOfWeek,
+    referenceDate,
+    includeOverdue: view !== 'all',
   });
 
-  const visible = allMatching.filter((t) => settings.showCompleted || !t.completed);
-
-  const sorted = [...visible].sort((a, b) => {
-    if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    const aOverdue = Boolean(a.date && a.date < todayStr && !a.completed);
-    const bOverdue = Boolean(b.date && b.date < todayStr && !b.completed);
-    if (aOverdue !== bOverdue) return aOverdue ? -1 : 1;
-    const pDiff = PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority];
-    if (pDiff !== 0) return pDiff;
-    if (a.date && !b.date) return -1;
-    if (!a.date && b.date) return 1;
-    if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
-    if (a.time && b.time && a.time !== b.time) return a.time.localeCompare(b.time);
-    if (a.time && !b.time) return -1;
-    if (!a.time && b.time) return 1;
-    return a.title.localeCompare(b.title);
+  const visible = settings.showCompleted ? allMatching : allMatching.filter((t) => !t.completed);
+  const sorted = sortTasks(visible, {
+    prioritizeOverdue: true,
+    todayStr,
+    tieBreak: 'title',
   });
 
   const items: WidgetTaskItem[] = sorted.slice(0, 50).map((t) => {
-    const cal = t.calendarIds.map((id) => calendarMap.get(id)).find(Boolean);
-    const isOverdue = Boolean(t.date && t.date < todayStr && !t.completed);
+    const cal = resolveTaskCalendars(t, calendarMap)[0];
+    const overdue = isTaskOverdue(t, todayStr);
     const subtasksTotal = t.subtasks.length;
     const subtasksDone = t.subtasks.filter((s) => s.completed).length;
 
     let dateLabel = '';
-    if (!isOverdue && t.date && t.date !== todayStr) {
-      dateLabel = formatDisplayDate(t.date, settings.dateFormat);
+    if (!overdue && t.date && t.date !== todayStr) {
+      dateLabel = formatDisplayDate(t.date, settings.dateFormat, referenceDate);
     }
 
     return {
@@ -220,10 +211,10 @@ function buildViewBucket(
       title: t.title,
       dateLabel,
       time: t.time ? formatDisplayTime(t.time, settings.timeFormat) : '',
-      isOverdue,
-      overdueLabel: isOverdue && t.date ? formatOverdueDate(t.date) : '',
+      isOverdue: overdue,
+      overdueLabel: overdue && t.date ? formatOverdueDate(t.date) : '',
       calendarName: cal?.name ?? '',
-      calendarColor: cal?.color ?? '#3b82f6',
+      calendarColor: cal?.color ?? DEFAULT_CALENDAR_COLOR,
       priorityColor: t.priority !== 'none' ? PRIORITY_META[t.priority].color : '',
       subtasksDone,
       subtasksTotal,
@@ -231,13 +222,8 @@ function buildViewBucket(
     };
   });
 
-  const completedCount = allMatching.filter((t) => t.completed).length;
-  const remainingCount = allMatching.length - completedCount;
-
   return {
-    totalCount: allMatching.length,
-    remainingCount,
-    completedCount,
+    ...countTaskBucket(allMatching),
     tasks: items,
   };
 }

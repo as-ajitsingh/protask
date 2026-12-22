@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Popover, PopoverContent, PopoverTrigger, Checkbox } from '@/components/ui/Controls';
 import { PRIORITY_META, SIZE_LABELS, SIZE_ORDER } from '@/lib/defaults';
+import { formatBucketSummary, resolveByIds } from '@/lib/filters';
 import { cn, formatDisplayDate, formatDisplayTime, formatDuration, todayDateString } from '@/lib/utils';
 import type {
   AppSettings,
@@ -112,19 +113,8 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
     }
   };
 
-  const calSummary = (() => {
-    if (calendarIds.length === 0) return 'Calendar';
-    const first = calendars.find((c) => c.id === calendarIds[0]);
-    if (!first) return 'Calendar';
-    return calendarIds.length > 1 ? `${first.name} +${calendarIds.length - 1}` : first.name;
-  })();
-
-  const tagSummary = (() => {
-    if (tagIds.length === 0) return 'Tags';
-    const first = tags.find((t) => t.id === tagIds[0]);
-    if (!first) return 'Tags';
-    return tagIds.length > 1 ? `${first.name} +${tagIds.length - 1}` : first.name;
-  })();
+  const calSummary = formatBucketSummary(resolveByIds(calendarIds, calendars), 'Calendar');
+  const tagSummary = formatBucketSummary(resolveByIds(tagIds, tags), 'Tags');
 
   const pillClass = compact
     ? 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-line/70 bg-surface-muted/60 px-2.5 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink cursor-pointer'

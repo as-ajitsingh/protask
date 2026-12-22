@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { addDays, format, isToday, parseISO, startOfWeek } from 'date-fns';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { getTaskDurationMinutes } from '@/lib/filters';
+import { getPrimaryCalendarColor, getTaskDurationMinutes } from '@/lib/filters';
 import { cn, formatDisplayTime, formatDuration, minutesToTime, timeToMinutes } from '@/lib/utils';
 import type { AppSettings, CalendarBucket, Task } from '@/types/domain';
 
@@ -54,10 +54,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return { scheduled, unscheduled };
   }, [tasks]);
 
-  const getCalColor = (task: Task) => {
-    const first = calendars.find((c) => task.calendarIds.includes(c.id));
-    return first?.color ?? '#3b82f6';
-  };
+  const getCalColor = (task: Task) => getPrimaryCalendarColor(task, calendars);
 
   const shiftAnchor = (dir: -1 | 1) => {
     setAnchor((prev) => addDays(prev, mode === 'day' ? dir : dir * 7));
