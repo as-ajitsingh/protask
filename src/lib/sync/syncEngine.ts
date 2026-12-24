@@ -4,6 +4,7 @@ import {
   getDeviceId,
   getSyncMeta,
   getUserProfile,
+  mergeAndApplySnapshot,
   setSyncMeta,
   setUserProfile,
 } from '@/db/repository';
@@ -41,6 +42,11 @@ export interface SyncMetaRecord {
 export interface SyncStoreAdapter {
   exportSnapshot(): Promise<DriveSnapshot>;
   applySnapshot(snapshot: DriveSnapshot, notify?: boolean): Promise<void>;
+  mergeAndApplySnapshot?(remoteSnapshot: DriveSnapshot): Promise<{
+    merged: DriveSnapshot;
+    localNeedsPush: boolean;
+    remoteHadUpdates: boolean;
+  }>;
   getDeviceId(): Promise<string>;
   getSyncMeta(): Promise<SyncMetaRecord>;
   setSyncMeta(patch: Partial<SyncMetaRecord>): Promise<void>;
@@ -102,6 +108,7 @@ export interface SyncEngineInstance {
 export const defaultStoreAdapter: SyncStoreAdapter = {
   exportSnapshot,
   applySnapshot,
+  mergeAndApplySnapshot,
   getDeviceId,
   getSyncMeta,
   setSyncMeta,
@@ -360,17 +367,27 @@ export class SyncEngine implements SyncEngineInstance {
         finalSnapshot = localSnapshot;
       } else if (fileId && remoteChanged) {
         // FULL MERGE: remote changed on another device (or first sync)
-        const [localSnapshot, remoteSnapshot, deviceId] = await Promise.all([
-          this.store.exportSnapshot(),
-          this.remote.downloadSnapshot(token, fileId),
-          this.store.getDeviceId(),
-        ]);
-        const mergedResult = mergeSnapshots(localSnapshot, remoteSnapshot, deviceId);
-        finalSnapshot = mergedResult.merged;
+        // Download first so local edits made during the network call are always included.
+        const remoteSnapshot = await this.remote.downloadSnapshot(token, fileId);
+        let mergedResult: {
+          merged: DriveSnapshot;
+          localNeedsPush: boolean;
+          remoteHadUpdates: boolean;
+        };
 
-        if (mergedResult.remoteHadUpdates) {
-          await this.store.applySnapshot(finalSnapshot, false);
+        if (this.store.mergeAndApplySnapshot) {
+          mergedResult = await this.store.mergeAndApplySnapshot(remoteSnapshot);
+        } else {
+          const [localSnapshot, deviceId] = await Promise.all([
+            this.store.exportSnapshot(),
+            this.store.getDeviceId(),
+          ]);
+          mergedResult = mergeSnapshots(localSnapshot, remoteSnapshot, deviceId);
+          if (mergedResult.remoteHadUpdates) {
+            await this.store.applySnapshot(mergedResult.merged, false);
+          }
         }
+        finalSnapshot = mergedResult.merged;
 
         if (mergedResult.localNeedsPush || localDirty) {
           const uploaded = await this.remote.uploadSnapshot(token, folderId ?? '', fileId, finalSnapshot);

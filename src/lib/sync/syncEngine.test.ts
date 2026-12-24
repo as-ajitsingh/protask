@@ -474,4 +474,51 @@ describe('SyncEngine (via store and remote seams)', () => {
     expect(fakeRemote.calls.download).toBe(1);
     expect(fakeStore.getSnapshot().tasks.map((t) => t.id)).toEqual(['t-remote']);
   });
+
+  it('preserves local edits made while full-merge download is in flight', async () => {
+    const initialLocal = makeTask('t-initial', 'Initial', '2026-12-23T01:00:00.000Z');
+    const concurrentLocal = makeTask('t-concurrent', 'Edited mid-download', '2026-12-23T01:25:00.000Z');
+    const remoteTask = makeTask('t-remote', 'Remote', '2026-12-23T01:20:00.000Z');
+    const fakeStore = createFakeStore({
+      snapshot: makeSnapshot([initialLocal]),
+      meta: {
+        driveFileId: 'file-1',
+        driveFolderId: 'folder-1',
+        lastRemoteModifiedTime: '2026-12-23T01:00:00.000Z',
+        localDirty: false,
+        lastBackupAt: '2026-12-23T01:25:00.000Z',
+      },
+    });
+    const fakeRemote = createFakeRemote({
+      fileId: 'file-1',
+      modifiedTime: '2026-12-23T01:21:00.000Z',
+      snapshot: makeSnapshot([remoteTask]),
+    });
+    const origDownload = fakeRemote.remote.downloadSnapshot;
+    fakeRemote.remote.downloadSnapshot = async (token, fileId) => {
+      const snap = await origDownload(token, fileId);
+      // Simulate user adding a task while remote download was in flight
+      fakeStore.setSnapshot(makeSnapshot([initialLocal, concurrentLocal]));
+      return snap;
+    };
+
+    const engine = createSyncEngine({
+      store: fakeStore.store,
+      remote: fakeRemote.remote,
+      env: createFakeEnv(),
+    });
+
+    const ok = await engine.syncNow();
+    expect(ok).toBe(true);
+    expect(fakeStore.getSnapshot().tasks.map((t) => t.id).sort()).toEqual([
+      't-concurrent',
+      't-initial',
+      't-remote',
+    ]);
+    expect(fakeRemote.files.get('file-1')?.snapshot.tasks.map((t) => t.id).sort()).toEqual([
+      't-concurrent',
+      't-initial',
+      't-remote',
+    ]);
+  });
 });

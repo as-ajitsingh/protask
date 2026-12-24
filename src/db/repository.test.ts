@@ -17,6 +17,7 @@ import {
   getDeviceId,
   getSettings,
   initializeDatabase,
+  mergeAndApplySnapshot,
   onLocalDataChange,
   resetLocalData,
   setTaskCompleted,
@@ -149,6 +150,24 @@ describe('repository (IndexedDB)', () => {
     await applySnapshot(snapshot, false);
     expect((await db.tasks.get(task.id))?.title).toBe('Snapshot task');
     expect((await getSettings()).pageSize).toBe(12);
+  });
+
+  it('merges and applies remote snapshots atomically without losing local tasks', async () => {
+    const localTask = await createTask({ title: 'Local task' });
+    const remoteTask = {
+      ...localTask,
+      id: 'remote-task-1',
+      title: 'Remote task',
+      updatedAt: new Date(Date.now() + 10_000).toISOString(),
+    };
+    const remoteSnap = await exportSnapshot();
+    remoteSnap.tasks = [remoteTask];
+
+    const res = await mergeAndApplySnapshot(remoteSnap);
+    expect(res.remoteHadUpdates).toBe(true);
+    expect(res.localNeedsPush).toBe(true);
+    expect((await db.tasks.get(localTask.id))?.title).toBe('Local task');
+    expect((await db.tasks.get(remoteTask.id))?.title).toBe('Remote task');
   });
 
   it('creates, updates, archives, and safely deletes projects (keep-tasks vs delete-tasks)', async () => {

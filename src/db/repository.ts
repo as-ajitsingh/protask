@@ -6,6 +6,7 @@ import {
   createStarterTasks,
 } from '@/lib/defaults';
 import { getNextOccurrenceDate } from '@/lib/recurrence';
+import { mergeSnapshots } from '@/lib/sync/merge';
 import { nowIso, uid } from '@/lib/utils';
 import {
   SCHEMA_VERSION,
@@ -515,6 +516,68 @@ export async function applySnapshot(snapshot: DriveSnapshot, notify = false): Pr
     }
   });
   if (notify) notifyLocalChange();
+}
+
+/**
+ * Atomically reads the latest local database state inside a single read-write
+ * transaction, merges it with `remoteSnapshot`, and writes back only when the
+ * remote snapshot introduced updates. Prevents concurrent local edits made
+ * while a remote download was in flight from being overwritten.
+ */
+export async function mergeAndApplySnapshot(remoteSnapshot: DriveSnapshot): Promise<{
+  merged: DriveSnapshot;
+  localNeedsPush: boolean;
+  remoteHadUpdates: boolean;
+}> {
+  return db.transaction('rw', db.tasks, db.calendars, db.tags, db.projects, db.meta, async () => {
+    const [tasks, calendars, tags, projects, settingsRow, deviceRow] = await Promise.all([
+      db.tasks.toArray(),
+      db.calendars.toArray(),
+      db.tags.toArray(),
+      db.projects.toArray(),
+      db.meta.get(META_SETTINGS),
+      db.meta.get(META_DEVICE_ID),
+    ]);
+    const defaults = createDefaultSettings();
+    const rawSettings = settingsRow?.value as Partial<AppSettings> | undefined;
+    const settings: AppSettings = rawSettings
+      ? {
+          ...defaults,
+          ...rawSettings,
+          sizeDurations: { ...defaults.sizeDurations, ...(rawSettings.sizeDurations ?? {}) },
+          shortcuts: { ...defaults.shortcuts, ...(rawSettings.shortcuts ?? {}) },
+        }
+      : defaults;
+    const deviceId = (deviceRow?.value as string | undefined) ?? `dev-${uid()}`;
+    if (!deviceRow?.value) {
+      await db.meta.put({ key: META_DEVICE_ID, value: deviceId });
+    }
+    const localSnapshot: DriveSnapshot = {
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: nowIso(),
+      deviceId,
+      tasks,
+      calendars,
+      tags,
+      projects,
+      settings,
+    };
+    const result = mergeSnapshots(localSnapshot, remoteSnapshot, deviceId);
+    if (result.remoteHadUpdates) {
+      await db.tasks.clear();
+      await db.calendars.clear();
+      await db.tags.clear();
+      await db.projects.clear();
+      if (result.merged.tasks?.length) await db.tasks.bulkPut(result.merged.tasks);
+      if (result.merged.calendars?.length) await db.calendars.bulkPut(result.merged.calendars);
+      if (result.merged.tags?.length) await db.tags.bulkPut(result.merged.tags);
+      if (result.merged.projects?.length) await db.projects.bulkPut(result.merged.projects);
+      if (result.merged.settings) {
+        await db.meta.put({ key: META_SETTINGS, value: result.merged.settings });
+      }
+    }
+    return result;
+  });
 }
 
 export async function resetLocalData(includeSamples = false, notify = true): Promise<void> {
