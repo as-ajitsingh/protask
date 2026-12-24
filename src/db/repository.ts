@@ -517,7 +517,7 @@ export async function applySnapshot(snapshot: DriveSnapshot, notify = false): Pr
   if (notify) notifyLocalChange();
 }
 
-export async function resetLocalData(includeSamples = false): Promise<void> {
+export async function resetLocalData(includeSamples = false, notify = true): Promise<void> {
   await db.transaction('rw', db.tasks, db.calendars, db.tags, db.projects, db.meta, async () => {
     await db.tasks.clear();
     await db.calendars.clear();
@@ -530,5 +530,5 @@ export async function resetLocalData(includeSamples = false): Promise<void> {
     }
     await db.meta.put({ key: META_SETTINGS, value: { ...createDefaultSettings(), updatedAt: nowIso() } });
   });
-  notifyLocalChange();
+  if (notify) notifyLocalChange();
 }

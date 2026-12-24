@@ -53,7 +53,7 @@ export interface WorkspaceSessionDeps {
   mirrorSnapshot: (snapshot: DriveSnapshot) => Promise<void>;
   exportSnapshot: () => Promise<DriveSnapshot>;
   applySnapshot: (snapshot: DriveSnapshot, notify?: boolean) => Promise<void>;
-  resetLocalData: (includeSamples?: boolean) => Promise<void>;
+  resetLocalData: (includeSamples?: boolean, notify?: boolean) => Promise<void>;
   archiveOldCompletedTasks: (days: number) => Promise<number>;
   getUserProfile: () => Promise<UserProfile | null>;
   setUserProfile: (profile: UserProfile | null) => Promise<void>;
@@ -74,6 +74,7 @@ export interface WorkspaceSessionDeps {
     subscribe: (listener: (state: SyncState) => void) => () => void;
     hydrate: () => Promise<void>;
     markDirtyAndSchedule: (delayMs?: number) => void;
+    clearPendingAfterLocalReset: () => Promise<void>;
     startPolling: (intervalMs?: number) => void;
     stopPolling: () => void;
     syncNow: (forceBackup?: boolean, manual?: boolean, silent?: boolean) => Promise<boolean>;
@@ -315,7 +316,14 @@ export class WorkspaceSession {
   }
 
   async resetData(includeSamples = false): Promise<AppSettings> {
-    await this.deps.resetLocalData(includeSamples);
+    if (this.mirrorTimer) {
+      clearTimeout(this.mirrorTimer);
+      this.mirrorTimer = null;
+    }
+    await this.deps.resetLocalData(includeSamples, false);
+    await this.deps.sync.clearPendingAfterLocalReset();
+    const snapshot = await this.deps.exportSnapshot();
+    await this.deps.mirrorSnapshot(snapshot);
     return this.deps.getSettings();
   }
 }

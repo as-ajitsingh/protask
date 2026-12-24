@@ -91,6 +91,7 @@ export interface SyncEngineInstance {
   hydrate(): Promise<void>;
   markDirtyAndSchedule(delayMs?: number): void;
   scheduleSync(delayMs?: number): void;
+  clearPendingAfterLocalReset(): Promise<void>;
   startPolling(intervalMs?: number): void;
   stopPolling(): void;
   syncNow(forceBackup?: boolean, manual?: boolean, silent?: boolean): Promise<boolean>;
@@ -216,6 +217,18 @@ export class SyncEngine implements SyncEngineInstance {
       this.debounceTimer = null;
       void this.syncNow(false, true);
     }, delayMs);
+  }
+
+  async clearPendingAfterLocalReset(): Promise<void> {
+    this.mutationSeq += 1;
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    await this.store.setSyncMeta({
+      localDirty: false,
+      lastRemoteModifiedTime: null,
+    });
   }
 
   startPolling(intervalMs = POLL_INTERVAL_MS): void {

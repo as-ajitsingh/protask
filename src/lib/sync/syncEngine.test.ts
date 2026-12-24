@@ -441,4 +441,37 @@ describe('SyncEngine (via store and remote seams)', () => {
     expect(engine.getState().status).toBe('synced');
     expect(fakeStore.getMeta().localDirty).toBe(false);
   });
+
+  it('forces full merge instead of fast-push after clearPendingAfterLocalReset', async () => {
+    const remoteTask = makeTask('t-remote', 'Keep on Drive', '2026-12-23T01:00:00.000Z');
+    const fakeStore = createFakeStore({
+      snapshot: makeSnapshot([]),
+      meta: {
+        driveFileId: 'file-1',
+        driveFolderId: 'folder-1',
+        lastRemoteModifiedTime: '2026-12-23T01:00:00.000Z',
+        localDirty: true,
+        lastBackupAt: '2026-12-23T01:25:00.000Z',
+      },
+    });
+    const fakeRemote = createFakeRemote({
+      fileId: 'file-1',
+      modifiedTime: '2026-12-23T01:00:00.000Z',
+      snapshot: makeSnapshot([remoteTask]),
+    });
+    const engine = createSyncEngine({
+      store: fakeStore.store,
+      remote: fakeRemote.remote,
+      env: createFakeEnv(),
+    });
+
+    await engine.clearPendingAfterLocalReset();
+    expect(fakeStore.getMeta().localDirty).toBe(false);
+    expect(fakeStore.getMeta().lastRemoteModifiedTime).toBeNull();
+
+    const ok = await engine.syncNow();
+    expect(ok).toBe(true);
+    expect(fakeRemote.calls.download).toBe(1);
+    expect(fakeStore.getSnapshot().tasks.map((t) => t.id)).toEqual(['t-remote']);
+  });
 });

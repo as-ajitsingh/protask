@@ -80,6 +80,7 @@ function makeDeps(overrides?: Partial<WorkspaceSessionDeps>) {
       subscribe: vi.fn(() => () => {}),
       hydrate: vi.fn(async () => {}),
       markDirtyAndSchedule: vi.fn(),
+      clearPendingAfterLocalReset: vi.fn(async () => {}),
       startPolling: vi.fn(),
       stopPolling: vi.fn(),
       syncNow: vi.fn(async () => true),
@@ -165,5 +166,28 @@ describe('WorkspaceSession', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('resets local data without triggering dirty sync and mirrors immediately', async () => {
+    const emptySnapshot: DriveSnapshot = {
+      schemaVersion: 2,
+      exportedAt: '2026-12-23T00:00:00.000Z',
+      deviceId: 'dev-1',
+      tasks: [],
+      calendars: [],
+      tags: [],
+      projects: [],
+      settings: createDefaultSettings(),
+    };
+    const { deps, mirrorSnapshot } = makeDeps({
+      exportSnapshot: vi.fn(async () => emptySnapshot),
+    });
+    const session = createWorkspaceSession(deps);
+    await session.resetData(false);
+
+    expect(deps.resetLocalData).toHaveBeenCalledWith(false, false);
+    expect(deps.sync.clearPendingAfterLocalReset).toHaveBeenCalledTimes(1);
+    expect(deps.sync.markDirtyAndSchedule).not.toHaveBeenCalled();
+    expect(mirrorSnapshot).toHaveBeenCalledWith(emptySnapshot);
   });
 });
