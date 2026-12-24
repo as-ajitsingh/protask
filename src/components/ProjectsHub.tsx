@@ -6,6 +6,8 @@ import {
   Check,
   ChevronRight,
   FolderKanban,
+  LayoutGrid,
+  List,
   Plus,
   Search,
   X,
@@ -22,6 +24,8 @@ interface ProjectsHubProps {
   projects: Project[];
   tasks: Task[];
   settings: AppSettings;
+  taskCount?: number;
+  onSelectSection?: (section: 'tasks' | 'projects') => void;
   onSelectProject: (projectId: string) => void;
   onCreateProject: (template?: ProjectTemplate) => void;
   onToggleTaskComplete: (taskId: string) => void;
@@ -31,12 +35,15 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
   projects,
   tasks,
   settings,
+  taskCount,
+  onSelectSection,
   onSelectProject,
   onCreateProject,
   onToggleTaskComplete,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [visibleCount, setVisibleCount] = useState(INITIAL_PROJECT_BATCH);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -85,12 +92,43 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-line/70 pb-3.5 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center justify-between gap-2 md:justify-start">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[17px] font-semibold tracking-tight text-ink">Projects</h2>
-            <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink-subtle">
-              {filtered.length}
-            </span>
-          </div>
+          {/* Heading switcher (consistent across desktop & mobile) */}
+          {onSelectSection ? (
+            <nav
+              aria-label="Workspace sections"
+              className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => onSelectSection('tasks')}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:text-ink"
+              >
+                <span>Tasks</span>
+                {taskCount !== undefined && (
+                  <span className="rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-subtle">
+                    {taskCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectSection('projects')}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-surface px-2.5 py-1 text-xs font-semibold text-ink shadow-xs transition-colors"
+              >
+                <span>Projects</span>
+                <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-subtle">
+                  {activeCount}
+                </span>
+              </button>
+            </nav>
+          ) : (
+            <div className="flex items-center gap-2">
+              <h2 className="text-[17px] font-semibold tracking-tight text-ink">Projects</h2>
+              <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink-subtle">
+                {filtered.length}
+              </span>
+            </div>
+          )}
 
           <Button
             type="button"
@@ -151,6 +189,33 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
               </button>
             </div>
           )}
+
+          <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5">
+            <button
+              type="button"
+              aria-label="List view"
+              title="List view"
+              onClick={() => setLayout('list')}
+              className={cn(
+                'flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors',
+                layout === 'list' ? 'bg-surface text-ink shadow-xs' : 'text-ink-subtle hover:text-ink'
+              )}
+            >
+              <List className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Grid view"
+              title="Grid view"
+              onClick={() => setLayout('grid')}
+              className={cn(
+                'flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors',
+                layout === 'grid' ? 'bg-surface text-ink shadow-xs' : 'text-ink-subtle hover:text-ink'
+              )}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
           <Button
             type="button"
@@ -215,6 +280,99 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
               </>
             )}
           </div>
+        ) : layout === 'list' ? (
+          <>
+            <div>
+              {displayedProjects.map((project) => {
+                const summary = computeProjectSummary(project.id, tasks);
+                const progress =
+                  summary.total > 0 ? Math.round((summary.completed / summary.total) * 100) : 0;
+
+                return (
+                  <button
+                    key={project.id}
+                    type="button"
+                    onClick={() => onSelectProject(project.id)}
+                    className="group -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-4 rounded-lg border-b border-line/70 px-2 py-3 text-left transition-colors last:border-b-0 hover:bg-surface-muted/50 focus:outline-none focus:ring-2 focus:ring-accent/20"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      {project.icon ? (
+                        <span className="shrink-0 text-base leading-none" aria-hidden="true">
+                          {project.icon}
+                        </span>
+                      ) : (
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: project.color }}
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="truncate text-[14px] font-semibold text-ink group-hover:underline">
+                            {project.name}
+                          </h3>
+                          {summary.datedCount > 0 && (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-surface px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                              <Calendar className="h-2.5 w-2.5" />
+                              {summary.datedCount} dated
+                            </span>
+                          )}
+                        </div>
+                        {project.description && (
+                          <p className="mt-0.5 truncate text-xs text-ink-muted">
+                            {project.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="hidden text-[11px] font-medium text-ink-subtle sm:inline">
+                        {summary.remaining} left · {summary.completed} done
+                      </span>
+                      <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-surface-hover sm:block">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${progress}%`,
+                            backgroundColor: project.color,
+                          }}
+                        />
+                      </div>
+                      <span className="text-[11px] font-medium text-ink-subtle sm:hidden">
+                        {summary.remaining}/{summary.total}
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+                    </div>
+                  </button>
+                );
+              })}
+
+              {!showArchived && (
+                <button
+                  type="button"
+                  onClick={() => onCreateProject()}
+                  className="-mx-2 mt-1 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-2 rounded-lg px-2 py-2.5 text-xs font-medium text-ink-subtle transition-colors hover:bg-surface-muted/50 hover:text-ink"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Project</span>
+                </button>
+              )}
+            </div>
+
+            {hasMore && (
+              <div ref={sentinelRef} className="mt-5 flex justify-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setVisibleCount((prev) => prev + INITIAL_PROJECT_BATCH)}
+                >
+                  Load more ({filtered.length - visibleCount} remaining)
+                </Button>
+              </div>
+            )}
+          </>
         ) : (
           <>
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">

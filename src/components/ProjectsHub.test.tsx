@@ -112,4 +112,30 @@ describe('ProjectsHub', () => {
     expect(screen.getByText('Project 9')).toBeInTheDocument();
     expect(screen.getByText('Project 10')).toBeInTheDocument();
   });
+
+  it('switches between grid and list views', () => {
+    render(
+      <ProjectsHub
+        projects={[makeProject('p1', 'Shopping', 1), makeProject('p2', 'Travel', 2)]}
+        tasks={[makeTask('t1', 'Oat milk', 'p1')]}
+        settings={createDefaultSettings()}
+        onSelectProject={vi.fn()}
+        onCreateProject={vi.fn()}
+        onToggleTaskComplete={vi.fn()}
+      />
+    );
+
+    // Grid view shows preview tasks
+    expect(screen.getByText('Oat milk')).toBeInTheDocument();
+
+    // Switch to list view — compact rows hide preview tasks
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+    expect(screen.queryByText('Oat milk')).not.toBeInTheDocument();
+    expect(screen.getByText('Shopping')).toBeInTheDocument();
+    expect(screen.getByText('Travel')).toBeInTheDocument();
+
+    // Switch back to grid view
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
+    expect(screen.getByText('Oat milk')).toBeInTheDocument();
+  });
 });

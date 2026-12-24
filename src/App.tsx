@@ -4,7 +4,6 @@ import {
   Calendar as CalendarIcon,
   CalendarRange,
   CheckCircle2,
-  FolderKanban,
   LayoutGrid,
   List,
   Plus,
@@ -549,6 +548,7 @@ const ProtaskWorkspace: React.FC = () => {
 
   const activeCalFilter = calendars.find((c) => c.id === selectedCalendarId);
   const activeTagFilter = tags.find((t) => t.id === selectedTagId);
+  const activeProjectsCount = projects.filter((p) => !p.archivedAt).length;
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas pb-20 md:pb-8">
@@ -556,11 +556,6 @@ const ProtaskWorkspace: React.FC = () => {
         user={user}
         settings={settings}
         syncState={syncState}
-        activeSection={activeSection}
-        onSelectSection={(sec) => {
-          setActiveSection(sec);
-          if (sec === 'tasks') setActiveProjectId(null);
-        }}
         onSyncNow={handleSyncNow}
         onOpenCalendars={() => setCalendarsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -588,6 +583,21 @@ const ProtaskWorkspace: React.FC = () => {
       />
 
       <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col gap-5 px-4 pt-2 sm:px-6">
+        {/* Composer card (kept visible on Tasks & Projects Hub so toggling never jumps) */}
+        {!(activeSection === 'projects' && activeProject) && (
+          <div className="hidden md:block">
+            <TaskComposer
+              calendars={calendars}
+              tags={tags}
+              projects={projects}
+              settings={settings}
+              onAddTask={handleAddTask}
+              onCreateTag={handleQuickCreateTag}
+              titleInputRef={composerTitleRef}
+            />
+          </div>
+        )}
+
         {activeSection === 'projects' ? (
           activeProject ? (
             <ProjectDetailView
@@ -614,6 +624,11 @@ const ProtaskWorkspace: React.FC = () => {
               projects={projectsRaw}
               tasks={tasksRaw}
               settings={settings}
+              taskCount={filteredTasks.length}
+              onSelectSection={(sec) => {
+                setActiveSection(sec);
+                if (sec === 'tasks') setActiveProjectId(null);
+              }}
               onSelectProject={(id) => setActiveProjectId(id)}
               onCreateProject={(template) =>
                 setProjectForm({ open: true, project: null, template: template ?? null })
@@ -623,30 +638,44 @@ const ProtaskWorkspace: React.FC = () => {
           )
         ) : (
         <>
-        {/* Composer card (visible on desktop; mobile uses Quick-Add sheet FAB) */}
-        <div className="hidden md:block">
-          <TaskComposer
-            calendars={calendars}
-            tags={tags}
-            projects={projects}
-            settings={settings}
-            onAddTask={handleAddTask}
-            onCreateTag={handleQuickCreateTag}
-            titleInputRef={composerTitleRef}
-          />
-        </div>
 
         {/* Main Tasks card */}
         <section className="card-elevated rounded-xl p-4 sm:p-5">
           {/* Card Header */}
           <div className="flex flex-col gap-3 border-b border-line/70 pb-3.5 md:flex-row md:flex-wrap md:items-center md:justify-between">
             <div className="flex items-center justify-between gap-2 md:justify-start">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[17px] font-semibold tracking-tight text-ink">Tasks</h2>
-                <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink-subtle">
-                  {filteredTasks.length}
-                </span>
-              </div>
+              {/* Tasks / Projects switcher (consistent across desktop & mobile) */}
+              <nav
+                aria-label="Workspace sections"
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection('tasks');
+                    setActiveProjectId(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-surface px-2.5 py-1 text-xs font-semibold text-ink shadow-xs transition-colors"
+                >
+                  <span>Tasks</span>
+                  <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-subtle">
+                    {filteredTasks.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection('projects');
+                    setActiveProjectId(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:text-ink"
+                >
+                  <span>Projects</span>
+                  <span className="rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-subtle">
+                    {activeProjectsCount}
+                  </span>
+                </button>
+              </nav>
 
               {/* Mobile View Mode Switcher (aligned cleanly with Tasks heading) */}
               <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5 md:hidden">
@@ -922,7 +951,6 @@ const ProtaskWorkspace: React.FC = () => {
             { label: 'Today', active: activeSection === 'tasks' && viewMode !== 'calendar' && dateFilter === 'today', icon: CheckCircle2, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('list'); setDateFilter('today'); } },
             { label: 'Week', active: activeSection === 'tasks' && viewMode !== 'calendar' && dateFilter === 'week', icon: CalendarRange, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('list'); setDateFilter('week'); } },
             { label: 'All', active: activeSection === 'tasks' && viewMode !== 'calendar' && dateFilter === 'all', icon: List, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('list'); setDateFilter('all'); } },
-            { label: 'Projects', active: activeSection === 'projects', icon: FolderKanban, onClick: () => { setActiveSection('projects'); setActiveProjectId(null); } },
             { label: 'Calendar', active: activeSection === 'tasks' && viewMode === 'calendar', icon: CalendarIcon, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('calendar'); } },
           ] as const
         ).map((item) => {

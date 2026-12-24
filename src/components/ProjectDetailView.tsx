@@ -64,6 +64,7 @@ interface ProjectDetailViewProps {
   onDeleteProject: (project: Project) => void;
   onUncheckAll: (projectId: string) => void;
   onClearCompleted: (projectId: string) => void;
+  showBreadcrumb?: boolean;
 }
 
 export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
@@ -82,6 +83,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onDeleteProject,
   onUncheckAll,
   onClearCompleted,
+  showBreadcrumb = true,
 }) => {
   const [quickTitle, setQuickTitle] = useState('');
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -182,19 +184,20 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-1.5 text-xs text-ink-muted">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 font-medium transition-colors hover:bg-surface-hover hover:text-ink"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Projects</span>
-        </button>
-        <span className="text-ink-subtle">/</span>
-        <span className="truncate font-semibold text-ink">{project.name}</span>
-      </div>
+      {showBreadcrumb && (
+        <div className="flex items-center gap-1.5 text-xs text-ink-muted">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 font-medium transition-colors hover:bg-surface-hover hover:text-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Projects</span>
+          </button>
+          <span className="text-ink-subtle">/</span>
+          <span className="truncate font-semibold text-ink">{project.name}</span>
+        </div>
+      )}
 
       {/* Streamlined Quick-Add Bar */}
       <form onSubmit={handleQuickAdd} className="card-elevated rounded-xl p-3 sm:p-4">
