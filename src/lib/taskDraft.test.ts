@@ -52,4 +52,16 @@ describe('taskDraft helpers', () => {
     expect(appendSubtask([], ' Check build ')).toHaveLength(1);
     expect(appendSubtask([], ' Check build ')[0].title).toBe('Check build');
   });
+
+  it('preserves explicit null date and projectId for project tasks', () => {
+    const draft = createEmptyTaskDraft(createDefaultSettings(), [], {
+      date: null,
+      projectId: 'proj-shop',
+    });
+    expect(draft.date).toBeNull();
+    expect(draft.projectId).toBe('proj-shop');
+    const normalized = normalizeTaskDraft({ ...draft, title: 'Milk' });
+    expect(normalized?.date).toBeNull();
+    expect(normalized?.projectId).toBe('proj-shop');
+  });
 });

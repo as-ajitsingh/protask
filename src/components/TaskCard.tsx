@@ -18,28 +18,32 @@ import {
 } from '@/lib/filters';
 import { formatRecurrenceLabel } from '@/lib/recurrence';
 import { cn, formatDisplayDate, formatDisplayTime, formatDuration } from '@/lib/utils';
-import type { AppSettings, CalendarBucket, Tag, Task } from '@/types/domain';
+import type { AppSettings, CalendarBucket, Project, Tag, Task } from '@/types/domain';
 
 interface TaskCardProps {
   task: Task;
   calendars: CalendarBucket[];
   tags: Tag[];
+  project?: Project | null;
   settings: AppSettings;
   layout: 'list' | 'grid';
   onToggleComplete: (id: string) => void;
   onEdit: (task: Task) => void;
   onDelete: (id: string) => void;
+  onOpenProject?: (projectId: string) => void;
 }
 
 export const TaskCard: React.FC<TaskCardProps> = ({
   task,
   calendars,
   tags,
+  project = null,
   settings,
   layout,
   onToggleComplete,
   onEdit,
   onDelete,
+  onOpenProject,
 }) => {
   const matchedCalendars = resolveTaskCalendars(task, calendars);
   const matchedTags = resolveTaskTags(task, tags);
@@ -95,6 +99,29 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         )}
 
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-ink-subtle">
+          {project && (
+            <button
+              type="button"
+              onClick={() => onOpenProject?.(project.id)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted/70 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted',
+                onOpenProject && 'cursor-pointer hover:border-line-strong hover:text-ink'
+              )}
+            >
+              {project.icon ? (
+                <span aria-hidden="true" className="text-[10px] leading-none">
+                  {project.icon}
+                </span>
+              ) : (
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: project.color }}
+                />
+              )}
+              <span>{project.name}</span>
+            </button>
+          )}
+
           {calLabel && (
             <span className="inline-flex items-center gap-1">
               <span

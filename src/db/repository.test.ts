@@ -5,9 +5,13 @@ import { db } from '@/db/database';
 import {
   applySnapshot,
   archiveOldCompletedTasks,
+  archiveProject,
+  clearCompletedProjectTasks,
   createCalendar,
+  createProject,
   createTag,
   createTask,
+  deleteProject,
   deleteTask,
   exportSnapshot,
   getDeviceId,
@@ -17,12 +21,20 @@ import {
   resetLocalData,
   setTaskCompleted,
   toggleTaskComplete,
+  uncheckProjectTasks,
+  updateProject,
   updateSettings,
   updateTask,
 } from '@/db/repository';
 
 async function clearDatabase(): Promise<void> {
-  await Promise.all([db.tasks.clear(), db.calendars.clear(), db.tags.clear(), db.meta.clear()]);
+  await Promise.all([
+    db.tasks.clear(),
+    db.calendars.clear(),
+    db.tags.clear(),
+    db.projects.clear(),
+    db.meta.clear(),
+  ]);
 }
 
 describe('repository (IndexedDB)', () => {
@@ -137,5 +149,78 @@ describe('repository (IndexedDB)', () => {
     await applySnapshot(snapshot, false);
     expect((await db.tasks.get(task.id))?.title).toBe('Snapshot task');
     expect((await getSettings()).pageSize).toBe(12);
+  });
+
+  it('creates, updates, archives, and safely deletes projects (keep-tasks vs delete-tasks)', async () => {
+    const shopping = await createProject({
+      name: '  Shopping  ',
+      description: '  Weekly groceries  ',
+      color: '#10b981',
+      icon: '🛒',
+    });
+    expect(shopping.name).toBe('Shopping');
+    expect(shopping.description).toBe('Weekly groceries');
+
+    const milk = await createTask({ title: 'Milk', projectId: shopping.id, date: null });
+    const eggs = await createTask({ title: 'Eggs', projectId: shopping.id, date: null });
+
+    await updateProject(shopping.id, { name: 'Groceries' });
+    expect((await db.projects.get(shopping.id))?.name).toBe('Groceries');
+
+    await archiveProject(shopping.id, true);
+    expect((await db.projects.get(shopping.id))?.archivedAt).not.toBeNull();
+    await archiveProject(shopping.id, false);
+    expect((await db.projects.get(shopping.id))?.archivedAt).toBeNull();
+
+    // Delete keeping tasks unlinks them cleanly
+    await deleteProject(shopping.id, 'keep-tasks');
+    expect((await db.projects.get(shopping.id))?.deletedAt).not.toBeNull();
+    expect((await db.tasks.get(milk.id))?.projectId).toBeNull();
+    expect((await db.tasks.get(milk.id))?.deletedAt).toBeNull();
+    expect((await db.tasks.get(eggs.id))?.projectId).toBeNull();
+
+    // Delete cascading soft-deletes tasks too
+    const trip = await createProject({ name: 'Tokyo Trip', color: '#3b82f6' });
+    const flight = await createTask({ title: 'Book flight', projectId: trip.id });
+    await deleteProject(trip.id, 'delete-tasks');
+    expect((await db.projects.get(trip.id))?.deletedAt).not.toBeNull();
+    expect((await db.tasks.get(flight.id))?.deletedAt).not.toBeNull();
+  });
+
+  it('supports uncheck all, clear completed, and skips project tasks in auto-archive', async () => {
+    const oldDate = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
+    const project = await createProject({ name: 'Shopping', color: '#10b981' });
+
+    const doneItem = await createTask({ title: 'Bread', projectId: project.id });
+    await db.tasks.put({ ...doneItem, completed: true, completedAt: oldDate });
+    const activeItem = await createTask({ title: 'Coffee', projectId: project.id });
+
+    // Auto-archive skips project tasks
+    const archivedCount = await archiveOldCompletedTasks(7);
+    expect(archivedCount).toBe(0);
+    expect((await db.tasks.get(doneItem.id))?.archivedAt).toBeNull();
+
+    // Uncheck all resets completed items
+    const unchecked = await uncheckProjectTasks(project.id);
+    expect(unchecked).toBe(1);
+    expect((await db.tasks.get(doneItem.id))?.completed).toBe(false);
+
+    // Clear completed soft-deletes only completed items
+    await setTaskCompleted(doneItem.id, true);
+    const cleared = await clearCompletedProjectTasks(project.id);
+    expect(cleared).toBe(1);
+    expect((await db.tasks.get(doneItem.id))?.deletedAt).not.toBeNull();
+    expect((await db.tasks.get(activeItem.id))?.deletedAt).toBeNull();
+  });
+
+  it('handles v1 snapshots missing projects cleanly on applySnapshot', async () => {
+    const project = await createProject({ name: 'Existing', color: '#10b981' });
+    const snap = await exportSnapshot();
+    expect(snap.projects?.map((p) => p.id)).toContain(project.id);
+
+    const v1Snap = { ...snap, schemaVersion: 1 };
+    delete v1Snap.projects;
+    await applySnapshot(v1Snap, false);
+    expect(await db.projects.count()).toBe(0);
   });
 });

@@ -1,5 +1,13 @@
 import { endOfWeek, format, isWithinInterval, parseISO, startOfWeek } from 'date-fns';
-import type { AppSettings, CalendarBucket, DateFilter, Tag, Task, TaskPriority } from '@/types/domain';
+import type {
+  AppSettings,
+  CalendarBucket,
+  DateFilter,
+  Project,
+  Tag,
+  Task,
+  TaskPriority,
+} from '@/types/domain';
 import { todayDateString } from '@/lib/utils';
 
 export const DEFAULT_CALENDAR_COLOR = '#3b82f6';
@@ -58,6 +66,8 @@ export interface FilterOptions {
   showCompleted: boolean;
   selectedCalendarId: string | null;
   selectedTagId: string | null;
+  selectedProjectId?: string | null;
+  excludeUndatedProjectTasks?: boolean;
   startOfWeekDay: 0 | 1;
   referenceDate?: Date;
   includeOverdue?: boolean;
@@ -68,10 +78,17 @@ export function filterTasks(tasks: Task[], options: FilterOptions): Task[] {
   const ref = options.referenceDate ?? new Date();
   const todayStr =
     ref.toDateString() === new Date().toDateString() ? todayDateString() : dateKeyFromDate(ref);
+  const excludeUndatedProject =
+    !options.selectedProjectId && (options.excludeUndatedProjectTasks ?? true);
 
   return tasks.filter((task) => {
     if (task.deletedAt || task.archivedAt) return false;
     if (!options.showCompleted && task.completed) return false;
+    if (options.selectedProjectId) {
+      if ((task.projectId ?? null) !== options.selectedProjectId) return false;
+    } else if (excludeUndatedProject && task.projectId && !task.date) {
+      return false;
+    }
     const matchesDate =
       (options.includeOverdue && isTaskOverdue(task, todayStr)) ||
       matchesDateFilter(task, options.dateFilter, options.startOfWeekDay, ref);
@@ -150,6 +167,63 @@ export function resolveTaskTags(
   tags: Tag[] | Map<string, Tag>
 ): Tag[] {
   return resolveByIds(task.tagIds, tags);
+}
+
+export function resolveTaskProject(
+  task: Pick<Task, 'projectId'>,
+  projects: Project[] | Map<string, Project>
+): Project | undefined {
+  if (!task.projectId) return undefined;
+  if (projects instanceof Map) return projects.get(task.projectId);
+  return projects.find((p) => p.id === task.projectId);
+}
+
+export interface ProjectSummary {
+  total: number;
+  remaining: number;
+  completed: number;
+  datedCount: number;
+  previewTasks: Task[];
+}
+
+export function computeProjectSummary(projectId: string, tasks: Task[]): ProjectSummary {
+  const items = tasks.filter(
+    (t) => !t.deletedAt && !t.archivedAt && (t.projectId ?? null) === projectId
+  );
+  const completed = items.filter((t) => t.completed).length;
+  const incomplete = sortTasks(items.filter((t) => !t.completed));
+  const datedCount = incomplete.filter((t) => Boolean(t.date)).length;
+
+  return {
+    total: items.length,
+    remaining: incomplete.length,
+    completed,
+    datedCount,
+    previewTasks: incomplete.slice(0, 3),
+  };
+}
+
+export function filterProjects(
+  projects: Project[],
+  options: { searchQuery: string; showArchived: boolean }
+): Project[] {
+  const q = options.searchQuery.trim().toLowerCase();
+  return projects
+    .filter((p) => {
+      if (p.deletedAt) return false;
+      const isArchived = Boolean(p.archivedAt);
+      if (options.showArchived ? !isArchived : isArchived) return false;
+      if (q) {
+        const inName = p.name.toLowerCase().includes(q);
+        const inDesc = (p.description ?? '').toLowerCase().includes(q);
+        if (!inName && !inDesc) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.order !== b.order) return a.order - b.order;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
 }
 
 export function getPrimaryCalendarColor(

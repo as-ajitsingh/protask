@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeProjectSummary,
   countTaskBucket,
+  filterProjects,
   filterTasks,
   formatBucketSummary,
   getPrimaryCalendarColor,
@@ -8,7 +10,7 @@ import {
   sortTasks,
 } from '@/lib/filters';
 import { createDefaultSettings } from '@/lib/defaults';
-import type { CalendarBucket, Task } from '@/types/domain';
+import type { CalendarBucket, Project, Task } from '@/types/domain';
 
 function makeTask(overrides: Partial<Task> & { id: string; title: string }): Task {
   return {
@@ -139,5 +141,58 @@ describe('filters and duration math', () => {
         makeTask({ id: '2', title: 'B', completed: true }),
       ])
     ).toEqual({ totalCount: 2, remainingCount: 1, completedCount: 1 });
+  });
+
+  it('excludes undated project tasks from main views while keeping dated ones visible', () => {
+    const tasks = [
+      makeTask({ id: 'general-undated', title: 'General', projectId: null, date: null }),
+      makeTask({ id: 'proj-undated', title: 'Milk', projectId: 'p-shop', date: null }),
+      makeTask({ id: 'proj-dated', title: 'Book flights', projectId: 'p-trip', date: '2026-12-22' }),
+    ];
+
+    const mainAll = filterTasks(tasks, {
+      dateFilter: 'all',
+      searchQuery: '',
+      showCompleted: true,
+      selectedCalendarId: null,
+      selectedTagId: null,
+      startOfWeekDay: 1,
+    });
+    expect(mainAll.map((t) => t.id)).toEqual(['general-undated', 'proj-dated']);
+
+    const insideShop = filterTasks(tasks, {
+      dateFilter: 'all',
+      searchQuery: '',
+      showCompleted: true,
+      selectedCalendarId: null,
+      selectedTagId: null,
+      selectedProjectId: 'p-shop',
+      startOfWeekDay: 1,
+    });
+    expect(insideShop.map((t) => t.id)).toEqual(['proj-undated']);
+  });
+
+  it('computes project summary and filters active/archived projects', () => {
+    const tasks = [
+      makeTask({ id: '1', title: 'Milk', projectId: 'p1', date: null }),
+      makeTask({ id: '2', title: 'Call butcher', projectId: 'p1', date: '2026-12-22' }),
+      makeTask({ id: '3', title: 'Bread', projectId: 'p1', date: null, completed: true }),
+      makeTask({ id: '4', title: 'Deleted item', projectId: 'p1', deletedAt: '2026-12-21T00:00:00Z' }),
+    ];
+    const summary = computeProjectSummary('p1', tasks);
+    expect(summary.total).toBe(3);
+    expect(summary.remaining).toBe(2);
+    expect(summary.completed).toBe(1);
+    expect(summary.datedCount).toBe(1);
+    expect(summary.previewTasks).toHaveLength(2);
+
+    const projects: Project[] = [
+      { id: 'p1', name: 'Shopping', description: 'Groceries', color: '#10b981', icon: '🛒', archivedAt: null, order: 2, createdAt: '', updatedAt: '2026-12-21', deletedAt: null },
+      { id: 'p2', name: 'Travel', description: 'Tokyo trip', color: '#3b82f6', icon: '✈️', archivedAt: null, order: 1, createdAt: '', updatedAt: '2026-12-20', deletedAt: null },
+      { id: 'p3', name: 'Old Move', description: 'Done', color: '#64748b', icon: null, archivedAt: '2026-12-19', order: 3, createdAt: '', updatedAt: '2026-12-19', deletedAt: null },
+    ];
+    expect(filterProjects(projects, { searchQuery: '', showArchived: false }).map((p) => p.id)).toEqual(['p2', 'p1']);
+    expect(filterProjects(projects, { searchQuery: 'tokyo', showArchived: false }).map((p) => p.id)).toEqual(['p2']);
+    expect(filterProjects(projects, { searchQuery: '', showArchived: true }).map((p) => p.id)).toEqual(['p3']);
   });
 });

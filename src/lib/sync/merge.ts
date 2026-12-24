@@ -101,18 +101,21 @@ export function mergeSnapshots(
   const tasksRes = mergeById(local.tasks, remote.tasks);
   const calendarsRes = mergeById(local.calendars, remote.calendars);
   const tagsRes = mergeById(local.tags, remote.tags);
+  const projectsRes = mergeById(local.projects ?? [], remote.projects ?? []);
   const settingsRes = mergeSettings(local.settings, remote.settings);
 
   const localNeedsPush =
     tasksRes.localNeedsPush ||
     calendarsRes.localNeedsPush ||
     tagsRes.localNeedsPush ||
+    projectsRes.localNeedsPush ||
     settingsRes.localNeedsPush;
 
   const remoteHadUpdates =
     tasksRes.remoteHadUpdates ||
     calendarsRes.remoteHadUpdates ||
     tagsRes.remoteHadUpdates ||
+    projectsRes.remoteHadUpdates ||
     settingsRes.remoteHadUpdates;
 
   return {
@@ -123,6 +126,7 @@ export function mergeSnapshots(
       tasks: tasksRes.merged,
       calendars: calendarsRes.merged,
       tags: tagsRes.merged,
+      projects: projectsRes.merged,
       settings: settingsRes.merged,
     },
     localNeedsPush,

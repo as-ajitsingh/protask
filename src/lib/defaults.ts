@@ -29,12 +29,67 @@ export const PALETTE_COLORS = [
   '#64748b',
 ];
 
+export interface ProjectTemplate {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+}
+
+export const PROJECT_ICON_OPTIONS = [
+  '🛒',
+  '✈️',
+  '📚',
+  '🏠',
+  '💼',
+  '🎯',
+  '🎁',
+  '🍳',
+  '💪',
+  '🛠️',
+  '🎵',
+  '🌿',
+] as const;
+
+export const PROJECT_TEMPLATES: ProjectTemplate[] = [
+  {
+    id: 'tpl-shopping',
+    name: 'Shopping',
+    description: 'Groceries and household items',
+    color: '#10b981',
+    icon: '🛒',
+  },
+  {
+    id: 'tpl-travel',
+    name: 'Travel',
+    description: 'Flights, stays, and packing checklist',
+    color: '#3b82f6',
+    icon: '✈️',
+  },
+  {
+    id: 'tpl-reading',
+    name: 'Reading List',
+    description: 'Books and articles to read',
+    color: '#8b5cf6',
+    icon: '📚',
+  },
+  {
+    id: 'tpl-home',
+    name: 'Home',
+    description: 'Chores, repairs, and upgrades',
+    color: '#f59e0b',
+    icon: '🏠',
+  },
+];
+
 export const DEFAULT_SHORTCUTS: ShortcutMap = {
   quickAdd: 'Mod+K',
   search: '/',
   commandPalette: 'Mod+/',
   openSettings: 'Mod+,',
   manageCalendars: 'Mod+Shift+C',
+  openProjects: 'p',
   viewList: '1',
   viewGrid: '2',
   viewCalendar: '3',
@@ -50,6 +105,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   commandPalette: 'Keyboard shortcuts',
   openSettings: 'Open Settings',
   manageCalendars: 'Manage Calendars',
+  openProjects: 'Open Projects',
   viewList: 'Switch to List view',
   viewGrid: 'Switch to Grid view',
   viewCalendar: 'Switch to Calendar view',

@@ -15,6 +15,7 @@ export interface TaskDraft {
   description: string;
   calendarIds: string[];
   tagIds: string[];
+  projectId: string | null;
   date: string | null;
   time: string | null;
   size: TaskSize;
@@ -40,14 +41,15 @@ export function defaultCalendarIds(settings: AppSettings, calendars: CalendarBuc
 export function createEmptyTaskDraft(
   settings: AppSettings,
   calendars: CalendarBucket[],
-  initial?: { date?: string | null; time?: string | null }
+  initial?: { date?: string | null; time?: string | null; projectId?: string | null }
 ): TaskDraft {
   return {
     title: '',
     description: '',
     calendarIds: defaultCalendarIds(settings, calendars),
     tagIds: [],
-    date: initial?.date ?? todayDateString(),
+    projectId: initial?.projectId ?? null,
+    date: initial?.date !== undefined ? initial.date : todayDateString(),
     time: initial?.time ?? null,
     size: 'M',
     durationOverride: '',
@@ -65,6 +67,7 @@ export function createTaskDraftFromTask(task: Task): TaskDraft {
     description: task.description,
     calendarIds: task.calendarIds,
     tagIds: task.tagIds,
+    projectId: task.projectId ?? null,
     date: task.date,
     time: task.time,
     size: task.size,
@@ -96,6 +99,7 @@ export function normalizeTaskDraft(draft: TaskDraft): NewTaskInput | null {
     description: draft.description.trim(),
     calendarIds: draft.calendarIds,
     tagIds: draft.tagIds,
+    projectId: draft.projectId ?? null,
     date: draft.date || null,
     time: draft.time || null,
     size: draft.size,

@@ -91,6 +91,48 @@ describe('mergeById (LWW + tombstones)', () => {
     const res = mergeSnapshots(local, remote, 'dev-a');
     expect(res.merged.settings.theme).toBe('dark');
     expect(res.merged.tasks.map((t) => t.id).sort()).toEqual(['a', 'b']);
+    expect(res.merged.projects).toEqual([]);
+    expect(res.localNeedsPush).toBe(true);
+  });
+
+  it('merges projects across v1 and v2 snapshots using LWW', () => {
+    const baseSettings = { ...createDefaultSettings(), updatedAt: '2026-12-21T10:00:00.000Z' };
+    const local: DriveSnapshot = {
+      schemaVersion: 2,
+      exportedAt: '2026-12-21T12:00:00.000Z',
+      deviceId: 'dev-a',
+      tasks: [],
+      calendars: [],
+      tags: [],
+      projects: [
+        {
+          id: 'p1',
+          name: 'Shopping',
+          description: '',
+          color: '#10b981',
+          icon: '🛒',
+          archivedAt: null,
+          order: 1,
+          createdAt: '2026-12-20T00:00:00.000Z',
+          updatedAt: '2026-12-21T12:00:00.000Z',
+          deletedAt: null,
+        },
+      ],
+      settings: baseSettings,
+    };
+    const remote: DriveSnapshot = {
+      schemaVersion: 1,
+      exportedAt: '2026-12-21T11:00:00.000Z',
+      deviceId: 'dev-b',
+      tasks: [],
+      calendars: [],
+      tags: [],
+      settings: baseSettings,
+    };
+
+    const res = mergeSnapshots(local, remote, 'dev-a');
+    expect(res.merged.schemaVersion).toBe(2);
+    expect(res.merged.projects?.map((p) => p.name)).toEqual(['Shopping']);
     expect(res.localNeedsPush).toBe(true);
   });
 });

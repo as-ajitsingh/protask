@@ -5,7 +5,10 @@ export function parseSnapshotJson(rawText: string): DriveSnapshot {
   if (!parsed || !Array.isArray(parsed.tasks) || !Array.isArray(parsed.calendars)) {
     throw new Error('Invalid Protask JSON structure.');
   }
-  return parsed;
+  return {
+    ...parsed,
+    projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+  };
 }
 
 export function downloadSnapshotFile(snapshot: DriveSnapshot): void {

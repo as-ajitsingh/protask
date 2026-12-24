@@ -1,10 +1,11 @@
 import Dexie, { type Table } from 'dexie';
-import type { CalendarBucket, MetaEntry, Tag, Task } from '@/types/domain';
+import type { CalendarBucket, MetaEntry, Project, Tag, Task } from '@/types/domain';
 
 export class ProtaskDatabase extends Dexie {
   tasks!: Table<Task, string>;
   calendars!: Table<CalendarBucket, string>;
   tags!: Table<Tag, string>;
+  projects!: Table<Project, string>;
   meta!: Table<MetaEntry, string>;
 
   constructor() {
@@ -13,6 +14,13 @@ export class ProtaskDatabase extends Dexie {
       tasks: 'id, date, completed, archivedAt, deletedAt, updatedAt, priority',
       calendars: 'id, name, deletedAt, updatedAt',
       tags: 'id, name, deletedAt, updatedAt',
+      meta: 'key',
+    });
+    this.version(2).stores({
+      tasks: 'id, date, completed, archivedAt, deletedAt, updatedAt, priority, projectId',
+      calendars: 'id, name, deletedAt, updatedAt',
+      tags: 'id, name, deletedAt, updatedAt',
+      projects: 'id, name, archivedAt, deletedAt, updatedAt, order',
       meta: 'key',
     });
   }

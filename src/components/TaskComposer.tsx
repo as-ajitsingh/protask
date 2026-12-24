@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Clock,
   Flag,
+  FolderKanban,
   LayoutGrid,
   Plus,
   Repeat,
@@ -19,6 +20,7 @@ import { cn, formatDisplayDate, formatDisplayTime, formatDuration, todayDateStri
 import type {
   AppSettings,
   CalendarBucket,
+  Project,
   RecurrenceFrequency,
   Tag,
   TaskPriority,
@@ -28,12 +30,14 @@ import type { NewTaskInput } from '@/db/repository';
 interface TaskComposerProps {
   calendars: CalendarBucket[];
   tags: Tag[];
+  projects?: Project[];
   settings: AppSettings;
   onAddTask: (input: NewTaskInput) => Promise<void>;
   onCreateTag: (name: string) => Promise<Tag>;
   titleInputRef?: React.RefObject<HTMLInputElement | null>;
   initialDate?: string | null;
   initialTime?: string | null;
+  initialProjectId?: string | null;
   compact?: boolean;
   onSubmitted?: () => void;
 }
@@ -41,17 +45,23 @@ interface TaskComposerProps {
 export const TaskComposer: React.FC<TaskComposerProps> = ({
   calendars,
   tags,
+  projects = [],
   settings,
   onAddTask,
   onCreateTag,
   titleInputRef,
   initialDate = null,
   initialTime = null,
+  initialProjectId = null,
   compact = false,
   onSubmitted,
 }) => {
   const [draft, setDraft] = useState<TaskDraft>(() =>
-    createEmptyTaskDraft(settings, calendars, { date: initialDate, time: initialTime })
+    createEmptyTaskDraft(settings, calendars, {
+      date: initialProjectId && initialDate === null ? null : initialDate ?? undefined,
+      time: initialTime,
+      projectId: initialProjectId,
+    })
   );
   const [newTagName, setNewTagName] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -75,7 +85,11 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
     try {
       await onAddTask(normalized);
       setDraft((prev) => ({
-        ...createEmptyTaskDraft(settings, calendars, { date: prev.date, time: null }),
+        ...createEmptyTaskDraft(settings, calendars, {
+          date: prev.date,
+          time: null,
+          projectId: initialProjectId ?? null,
+        }),
         calendarIds: prev.calendarIds,
         size: prev.size,
       }));
@@ -85,7 +99,9 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
     }
   };
 
-  const { title, description, calendarIds, tagIds, date, time, size, priority, recurrenceFreq, recurrenceInterval } = draft;
+  const { title, description, calendarIds, tagIds, projectId, date, time, size, priority, recurrenceFreq, recurrenceInterval } = draft;
+  const activeProjects = projects.filter((p) => !p.deletedAt && !p.archivedAt);
+  const selectedProject = activeProjects.find((p) => p.id === projectId);
   const calSummary = formatBucketSummary(resolveByIds(calendarIds, calendars), 'Calendar');
   const tagSummary = formatBucketSummary(resolveByIds(tagIds, tags), 'Tags');
 
@@ -211,6 +227,68 @@ export const TaskComposer: React.FC<TaskComposerProps> = ({
               </div>
             </PopoverContent>
           </Popover>
+
+          {/* Project single-select */}
+          {activeProjects.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" className={cn(pillClass, selectedProject && 'text-ink')}>
+                  {selectedProject?.icon ? (
+                    <span className="text-[11px] leading-none" aria-hidden="true">
+                      {selectedProject.icon}
+                    </span>
+                  ) : selectedProject ? (
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: selectedProject.color }}
+                    />
+                  ) : (
+                    <FolderKanban className="h-3.5 w-3.5 text-ink-subtle" />
+                  )}
+                  <span>{selectedProject ? selectedProject.name : 'Project'}</span>
+                  <ChevronDown className="h-3 w-3 text-ink-subtle" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-52 p-1.5">
+                <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+                  Project
+                </p>
+                <button
+                  type="button"
+                  onClick={() => patchDraft({ projectId: null })}
+                  className={cn(
+                    'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-surface-hover',
+                    !projectId && 'bg-surface-muted font-semibold text-ink'
+                  )}
+                >
+                  <span>No project</span>
+                </button>
+                {activeProjects.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => patchDraft({ projectId: p.id })}
+                    className={cn(
+                      'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-surface-hover',
+                      projectId === p.id && 'bg-surface-muted font-semibold text-ink'
+                    )}
+                  >
+                    {p.icon ? (
+                      <span className="text-xs leading-none" aria-hidden="true">
+                        {p.icon}
+                      </span>
+                    ) : (
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: p.color }}
+                      />
+                    )}
+                    <span className="truncate">{p.name}</span>
+                  </button>
+                ))}
+              </PopoverContent>
+            </Popover>
+          )}
 
           {/* Date */}
           <Popover>

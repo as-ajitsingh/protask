@@ -1,4 +1,6 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+
+export type WorkspaceSection = 'tasks' | 'projects';
 
 export type TaskSize = 'S' | 'M' | 'L' | 'XL';
 export type TaskPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
@@ -39,6 +41,7 @@ export interface Task extends SyncMeta {
   description: string;
   calendarIds: string[];
   tagIds: string[];
+  projectId?: string | null; // null/undefined = general task (not in a project)
   date: string | null; // YYYY-MM-DD
   time: string | null; // HH:mm
   size: TaskSize;
@@ -70,12 +73,23 @@ export interface Tag extends SyncMeta {
   color: string;
 }
 
+export interface Project extends SyncMeta {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string | null; // Optional emoji (e.g. "🛒", "✈️")
+  archivedAt: string | null;
+  order: number;
+}
+
 export type ShortcutAction =
   | 'quickAdd'
   | 'search'
   | 'commandPalette'
   | 'openSettings'
   | 'manageCalendars'
+  | 'openProjects'
   | 'viewList'
   | 'viewGrid'
   | 'viewCalendar'
@@ -115,6 +129,7 @@ export interface DriveSnapshot {
   tasks: Task[];
   calendars: CalendarBucket[];
   tags: Tag[];
+  projects?: Project[];
   settings: AppSettings;
 }
 

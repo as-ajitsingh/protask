@@ -12,6 +12,7 @@ import {
   type AppSettings,
   type CalendarBucket,
   type DriveSnapshot,
+  type Project,
   type Tag,
   type Task,
   type UserProfile,
@@ -179,6 +180,7 @@ export async function createTask(input: NewTaskInput): Promise<Task> {
     description: input.description?.trim() ?? '',
     calendarIds: input.calendarIds ?? [],
     tagIds: input.tagIds ?? [],
+    projectId: input.projectId ?? null,
     date: input.date ?? null,
     time: input.time ?? null,
     size: input.size ?? 'M',
@@ -280,7 +282,7 @@ export async function archiveOldCompletedTasks(autoArchiveDays: number): Promise
   const toArchive: Task[] = [];
 
   for (const t of tasks) {
-    if (!t.deletedAt && !t.archivedAt && t.completed && t.completedAt) {
+    if (!t.deletedAt && !t.archivedAt && !t.projectId && t.completed && t.completedAt) {
       const doneMs = Date.parse(t.completedAt);
       if (!Number.isNaN(doneMs) && doneMs < cutoff) {
         toArchive.push({ ...t, archivedAt: ts, updatedAt: ts });
@@ -355,11 +357,134 @@ export async function deleteTag(id: string): Promise<void> {
   notifyLocalChange();
 }
 
+export type NewProjectInput = Pick<Project, 'name' | 'color'> &
+  Partial<Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>>;
+
+export async function createProject(input: NewProjectInput): Promise<Project> {
+  const ts = nowIso();
+  const count = await db.projects.count();
+  const project: Project = {
+    id: uid(),
+    name: input.name.trim(),
+    description: input.description?.trim() ?? '',
+    color: input.color,
+    icon: input.icon ?? null,
+    archivedAt: null,
+    order: input.order ?? count + 1,
+    createdAt: ts,
+    updatedAt: ts,
+    deletedAt: null,
+  };
+  await db.projects.put(project);
+  notifyLocalChange();
+  return project;
+}
+
+export async function updateProject(id: string, patch: Partial<Project>): Promise<Project | undefined> {
+  const existing = await db.projects.get(id);
+  if (!existing) return undefined;
+  const updated: Project = {
+    ...existing,
+    ...patch,
+    id,
+    name: patch.name !== undefined ? patch.name.trim() : existing.name,
+    description: patch.description !== undefined ? patch.description.trim() : existing.description,
+    updatedAt: nowIso(),
+  };
+  await db.projects.put(updated);
+  notifyLocalChange();
+  return updated;
+}
+
+export async function archiveProject(id: string, archived: boolean): Promise<Project | undefined> {
+  const existing = await db.projects.get(id);
+  if (!existing) return undefined;
+  const ts = nowIso();
+  const updated: Project = {
+    ...existing,
+    archivedAt: archived ? ts : null,
+    updatedAt: ts,
+  };
+  await db.projects.put(updated);
+  notifyLocalChange();
+  return updated;
+}
+
+export async function deleteProject(
+  id: string,
+  mode: 'keep-tasks' | 'delete-tasks' = 'keep-tasks'
+): Promise<void> {
+  const ts = nowIso();
+  let changed = false;
+
+  await db.transaction('rw', db.projects, db.tasks, async () => {
+    const existing = await db.projects.get(id);
+    if (!existing) return;
+
+    await db.projects.put({ ...existing, deletedAt: ts, updatedAt: ts });
+    const projectTasks = await db.tasks.where('projectId').equals(id).toArray();
+    const updates: Task[] = [];
+
+    for (const task of projectTasks) {
+      if (task.deletedAt) continue;
+      if (mode === 'delete-tasks') {
+        updates.push({ ...task, deletedAt: ts, updatedAt: ts });
+      } else {
+        updates.push({ ...task, projectId: null, updatedAt: ts });
+      }
+    }
+
+    if (updates.length > 0) {
+      await db.tasks.bulkPut(updates);
+    }
+    changed = true;
+  });
+
+  if (changed) notifyLocalChange();
+}
+
+export async function uncheckProjectTasks(projectId: string): Promise<number> {
+  const ts = nowIso();
+  const tasks = await db.tasks.where('projectId').equals(projectId).toArray();
+  const updates: Task[] = [];
+
+  for (const task of tasks) {
+    if (!task.deletedAt && !task.archivedAt && task.completed) {
+      updates.push({ ...task, completed: false, completedAt: null, updatedAt: ts });
+    }
+  }
+
+  if (updates.length > 0) {
+    await db.tasks.bulkPut(updates);
+    notifyLocalChange();
+  }
+  return updates.length;
+}
+
+export async function clearCompletedProjectTasks(projectId: string): Promise<number> {
+  const ts = nowIso();
+  const tasks = await db.tasks.where('projectId').equals(projectId).toArray();
+  const updates: Task[] = [];
+
+  for (const task of tasks) {
+    if (!task.deletedAt && !task.archivedAt && task.completed) {
+      updates.push({ ...task, deletedAt: ts, updatedAt: ts });
+    }
+  }
+
+  if (updates.length > 0) {
+    await db.tasks.bulkPut(updates);
+    notifyLocalChange();
+  }
+  return updates.length;
+}
+
 export async function exportSnapshot(): Promise<DriveSnapshot> {
-  const [tasks, calendars, tags, settings, deviceId] = await Promise.all([
+  const [tasks, calendars, tags, projects, settings, deviceId] = await Promise.all([
     db.tasks.toArray(),
     db.calendars.toArray(),
     db.tags.toArray(),
+    db.projects.toArray(),
     getSettings(),
     getDeviceId(),
   ]);
@@ -370,18 +495,21 @@ export async function exportSnapshot(): Promise<DriveSnapshot> {
     tasks,
     calendars,
     tags,
+    projects,
     settings,
   };
 }
 
 export async function applySnapshot(snapshot: DriveSnapshot, notify = false): Promise<void> {
-  await db.transaction('rw', db.tasks, db.calendars, db.tags, db.meta, async () => {
+  await db.transaction('rw', db.tasks, db.calendars, db.tags, db.projects, db.meta, async () => {
     await db.tasks.clear();
     await db.calendars.clear();
     await db.tags.clear();
+    await db.projects.clear();
     if (snapshot.tasks?.length) await db.tasks.bulkPut(snapshot.tasks);
     if (snapshot.calendars?.length) await db.calendars.bulkPut(snapshot.calendars);
     if (snapshot.tags?.length) await db.tags.bulkPut(snapshot.tags);
+    if (snapshot.projects?.length) await db.projects.bulkPut(snapshot.projects);
     if (snapshot.settings) {
       await db.meta.put({ key: META_SETTINGS, value: snapshot.settings });
     }
@@ -390,10 +518,11 @@ export async function applySnapshot(snapshot: DriveSnapshot, notify = false): Pr
 }
 
 export async function resetLocalData(includeSamples = false): Promise<void> {
-  await db.transaction('rw', db.tasks, db.calendars, db.tags, db.meta, async () => {
+  await db.transaction('rw', db.tasks, db.calendars, db.tags, db.projects, db.meta, async () => {
     await db.tasks.clear();
     await db.calendars.clear();
     await db.tags.clear();
+    await db.projects.clear();
     await db.calendars.bulkPut(createDefaultCalendars());
     await db.tags.bulkPut(createDefaultTags());
     if (includeSamples) {

@@ -4,6 +4,7 @@ import {
   Calendar as CalendarIcon,
   CalendarRange,
   CheckCircle2,
+  FolderKanban,
   LayoutGrid,
   List,
   Plus,
@@ -11,9 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import { CalendarView } from '@/components/CalendarView';
+import { DeleteProjectModal } from '@/components/DeleteProjectModal';
 import { Header } from '@/components/Header';
 import { LoginView } from '@/components/LoginView';
 import { ManageCalendarsModal } from '@/components/ManageCalendarsModal';
+import { ProjectDetailView } from '@/components/ProjectDetailView';
+import { ProjectFormModal, type ProjectFormValues } from '@/components/ProjectFormModal';
+import { ProjectsHub } from '@/components/ProjectsHub';
 import { SettingsModal } from '@/components/SettingsModal';
 import { ShortcutsModal } from '@/components/ShortcutsModal';
 import { TaskCard } from '@/components/TaskCard';
@@ -24,22 +29,28 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { ToastProvider, useToast } from '@/components/ui/Toast';
 import { db } from '@/db/database';
 import {
+  archiveProject,
+  clearCompletedProjectTasks,
   createCalendar,
+  createProject,
   createTag,
   createTask,
   deleteCalendar,
+  deleteProject,
   deleteTag,
   deleteTask,
   getSettings,
   toggleTaskComplete,
+  uncheckProjectTasks,
   updateCalendar,
+  updateProject,
   updateSettings,
   updateTag,
   updateTask,
   type NewTaskInput,
 } from '@/db/repository';
-import { createDefaultSettings, PALETTE_COLORS } from '@/lib/defaults';
-import { filterTasks, sortTasks } from '@/lib/filters';
+import { createDefaultSettings, PALETTE_COLORS, type ProjectTemplate } from '@/lib/defaults';
+import { filterTasks, resolveTaskProject, sortTasks } from '@/lib/filters';
 import { scheduleTaskReminders } from '@/lib/notifications';
 import {
   registerBackButtonHandler,
@@ -51,10 +62,12 @@ import { cn, formatShortcutLabel } from '@/lib/utils';
 import type {
   AppSettings,
   DateFilter,
+  Project,
   SyncState,
   Task,
   UserProfile,
   ViewMode,
+  WorkspaceSection,
 } from '@/types/domain';
 
 function matchesCombo(e: KeyboardEvent, combo: string): boolean {
@@ -84,6 +97,8 @@ const ProtaskWorkspace: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(createDefaultSettings);
   const [syncState, setSyncState] = useState<SyncState>(workspaceSession.getSyncState());
 
+  const [activeSection, setActiveSection] = useState<WorkspaceSection>('tasks');
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,6 +108,12 @@ const ProtaskWorkspace: React.FC = () => {
   const [visibleCount, setVisibleCount] = useState(6);
 
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [projectForm, setProjectForm] = useState<{
+    open: boolean;
+    project: Project | null;
+    template: ProjectTemplate | null;
+  }>({ open: false, project: null, template: null });
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [calendarsOpen, setCalendarsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -108,10 +129,17 @@ const ProtaskWorkspace: React.FC = () => {
   const tasksRaw = useLiveQuery(() => db.tasks.toArray(), [], []);
   const calendarsRaw = useLiveQuery(() => db.calendars.toArray(), [], []);
   const tagsRaw = useLiveQuery(() => db.tags.toArray(), [], []);
+  const projectsRaw = useLiveQuery(() => db.projects.toArray(), [], []);
   const storedSettings = useLiveQuery(() => getSettings(), [], null);
 
   const calendars = useMemo(() => calendarsRaw.filter((c) => !c.deletedAt), [calendarsRaw]);
   const tags = useMemo(() => tagsRaw.filter((t) => !t.deletedAt), [tagsRaw]);
+  const projects = useMemo(() => projectsRaw.filter((p) => !p.deletedAt), [projectsRaw]);
+  const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const activeProject = useMemo(
+    () => (activeProjectId ? projectMap.get(activeProjectId) ?? null : null),
+    [activeProjectId, projectMap]
+  );
 
   useEffect(() => {
     if (storedSettings) {
@@ -183,12 +211,18 @@ const ProtaskWorkspace: React.FC = () => {
               if (target) setEditingTask(target);
             });
           } else if (launch.action === 'open_today') {
+            setActiveSection('tasks');
+            setActiveProjectId(null);
             setViewMode('list');
             setDateFilter('today');
           } else if (launch.action === 'open_week') {
+            setActiveSection('tasks');
+            setActiveProjectId(null);
             setViewMode('list');
             setDateFilter('week');
           } else if (launch.action === 'open_all') {
+            setActiveSection('tasks');
+            setActiveProjectId(null);
             setViewMode('list');
             setDateFilter('all');
           }
@@ -228,8 +262,24 @@ const ProtaskWorkspace: React.FC = () => {
         setCalendarsOpen(false);
         return true;
       }
+      if (deletingProject) {
+        setDeletingProject(null);
+        return true;
+      }
+      if (projectForm.open) {
+        setProjectForm({ open: false, project: null, template: null });
+        return true;
+      }
       if (shortcutsOpen) {
         setShortcutsOpen(false);
+        return true;
+      }
+      if (activeSection === 'projects') {
+        if (activeProjectId) {
+          setActiveProjectId(null);
+        } else {
+          setActiveSection('tasks');
+        }
         return true;
       }
       if (viewMode !== 'list') {
@@ -241,7 +291,18 @@ const ProtaskWorkspace: React.FC = () => {
       cleanup = fn;
     });
     return () => cleanup();
-  }, [quickAddOpen, editingTask, settingsOpen, calendarsOpen, shortcutsOpen, viewMode]);
+  }, [
+    quickAddOpen,
+    editingTask,
+    settingsOpen,
+    calendarsOpen,
+    deletingProject,
+    projectForm.open,
+    shortcutsOpen,
+    activeSection,
+    activeProjectId,
+    viewMode,
+  ]);
 
   // Local reminder scheduling
   useEffect(() => {
@@ -315,6 +376,66 @@ const ProtaskWorkspace: React.FC = () => {
     return createTag(name, color);
   }, []);
 
+  const handleSaveProject = useCallback(
+    async (values: ProjectFormValues, existingId?: string) => {
+      if (existingId) {
+        await updateProject(existingId, values);
+        toast('Project updated', { variant: 'success' });
+      } else {
+        const created = await createProject(values);
+        toast('Project created', { variant: 'success' });
+        setActiveSection('projects');
+        setActiveProjectId(created.id);
+      }
+    },
+    [toast]
+  );
+
+  const handleArchiveProject = useCallback(
+    async (project: Project, archived: boolean) => {
+      await archiveProject(project.id, archived);
+      toast(archived ? 'Project archived' : 'Project restored', { variant: 'success' });
+      if (archived && activeProjectId === project.id) {
+        setActiveProjectId(null);
+      }
+    },
+    [toast, activeProjectId]
+  );
+
+  const handleDeleteProject = useCallback(
+    async (projectId: string, mode: 'keep-tasks' | 'delete-tasks') => {
+      await deleteProject(projectId, mode);
+      if (activeProjectId === projectId) {
+        setActiveProjectId(null);
+      }
+      toast(
+        mode === 'delete-tasks' ? 'Project and tasks deleted' : 'Project deleted · tasks kept',
+        { variant: 'success' }
+      );
+    },
+    [toast, activeProjectId]
+  );
+
+  const handleUncheckProjectTasks = useCallback(
+    async (projectId: string) => {
+      const count = await uncheckProjectTasks(projectId);
+      if (count > 0) {
+        toast(`Unchecked ${count} ${count === 1 ? 'item' : 'items'}`, { variant: 'success' });
+      }
+    },
+    [toast]
+  );
+
+  const handleClearCompletedProjectTasks = useCallback(
+    async (projectId: string) => {
+      const count = await clearCompletedProjectTasks(projectId);
+      if (count > 0) {
+        toast(`Cleared ${count} completed ${count === 1 ? 'item' : 'items'}`);
+      }
+    },
+    [toast]
+  );
+
   const showShortcuts = supportsKeyboardShortcuts();
 
   // Keyboard shortcuts (Web & Desktop only)
@@ -351,17 +472,32 @@ const ProtaskWorkspace: React.FC = () => {
         if (matchesCombo(e, s.search)) {
           e.preventDefault();
           searchInputRef.current?.focus();
+        } else if (matchesCombo(e, s.openProjects)) {
+          setActiveSection('projects');
+          setActiveProjectId(null);
         } else if (matchesCombo(e, s.viewList)) {
+          setActiveSection('tasks');
+          setActiveProjectId(null);
           setViewMode('list');
         } else if (matchesCombo(e, s.viewGrid)) {
+          setActiveSection('tasks');
+          setActiveProjectId(null);
           setViewMode('grid');
         } else if (matchesCombo(e, s.viewCalendar)) {
+          setActiveSection('tasks');
+          setActiveProjectId(null);
           setViewMode('calendar');
         } else if (matchesCombo(e, s.filterToday)) {
+          setActiveSection('tasks');
+          setActiveProjectId(null);
           setDateFilter('today');
         } else if (matchesCombo(e, s.filterWeek)) {
+          setActiveSection('tasks');
+          setActiveProjectId(null);
           setDateFilter('week');
         } else if (matchesCombo(e, s.filterAll)) {
+          setActiveSection('tasks');
+          setActiveProjectId(null);
           setDateFilter('all');
         }
       }
@@ -420,6 +556,11 @@ const ProtaskWorkspace: React.FC = () => {
         user={user}
         settings={settings}
         syncState={syncState}
+        activeSection={activeSection}
+        onSelectSection={(sec) => {
+          setActiveSection(sec);
+          if (sec === 'tasks') setActiveProjectId(null);
+        }}
         onSyncNow={handleSyncNow}
         onOpenCalendars={() => setCalendarsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -436,6 +577,8 @@ const ProtaskWorkspace: React.FC = () => {
         }}
         onLogout={handleLogout}
         onResetHome={() => {
+          setActiveSection('tasks');
+          setActiveProjectId(null);
           setDateFilter('all');
           setSearchQuery('');
           setSelectedCalendarId(null);
@@ -445,11 +588,47 @@ const ProtaskWorkspace: React.FC = () => {
       />
 
       <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col gap-5 px-4 pt-2 sm:px-6">
+        {activeSection === 'projects' ? (
+          activeProject ? (
+            <ProjectDetailView
+              project={activeProject}
+              tasks={tasksRaw}
+              calendars={calendars}
+              tags={tags}
+              settings={settings}
+              onBack={() => setActiveProjectId(null)}
+              onAddTask={handleAddTask}
+              onToggleComplete={handleToggleComplete}
+              onEditTask={setEditingTask}
+              onDeleteTask={handleDeleteTask}
+              onEditProject={(proj) =>
+                setProjectForm({ open: true, project: proj, template: null })
+              }
+              onArchiveProject={handleArchiveProject}
+              onDeleteProject={setDeletingProject}
+              onUncheckAll={handleUncheckProjectTasks}
+              onClearCompleted={handleClearCompletedProjectTasks}
+            />
+          ) : (
+            <ProjectsHub
+              projects={projectsRaw}
+              tasks={tasksRaw}
+              settings={settings}
+              onSelectProject={(id) => setActiveProjectId(id)}
+              onCreateProject={(template) =>
+                setProjectForm({ open: true, project: null, template: template ?? null })
+              }
+              onToggleTaskComplete={handleToggleComplete}
+            />
+          )
+        ) : (
+        <>
         {/* Composer card (visible on desktop; mobile uses Quick-Add sheet FAB) */}
         <div className="hidden md:block">
           <TaskComposer
             calendars={calendars}
             tags={tags}
+            projects={projects}
             settings={settings}
             onAddTask={handleAddTask}
             onCreateTag={handleQuickCreateTag}
@@ -647,11 +826,16 @@ const ProtaskWorkspace: React.FC = () => {
                     task={task}
                     calendars={calendars}
                     tags={tags}
+                    project={resolveTaskProject(task, projectMap) ?? null}
                     settings={settings}
                     layout="grid"
                     onToggleComplete={handleToggleComplete}
                     onEdit={setEditingTask}
                     onDelete={handleDeleteTask}
+                    onOpenProject={(projId) => {
+                      setActiveSection('projects');
+                      setActiveProjectId(projId);
+                    }}
                   />
                 ))}
               </div>
@@ -663,11 +847,16 @@ const ProtaskWorkspace: React.FC = () => {
                     task={task}
                     calendars={calendars}
                     tags={tags}
+                    project={resolveTaskProject(task, projectMap) ?? null}
                     settings={settings}
                     layout="list"
                     onToggleComplete={handleToggleComplete}
                     onEdit={setEditingTask}
                     onDelete={handleDeleteTask}
+                    onOpenProject={(projId) => {
+                      setActiveSection('projects');
+                      setActiveProjectId(projId);
+                    }}
                   />
                 ))}
               </div>
@@ -706,6 +895,8 @@ const ProtaskWorkspace: React.FC = () => {
             </div>
           )}
         </section>
+        </>
+        )}
       </main>
 
       <footer className="mt-10 hidden text-center text-[11px] font-medium tracking-wide text-ink-subtle md:block">
@@ -728,10 +919,11 @@ const ProtaskWorkspace: React.FC = () => {
       <nav className="fixed bottom-0 left-0 right-0 z-30 flex min-h-16 items-center justify-around border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
         {(
           [
-            { label: 'Today', active: viewMode !== 'calendar' && dateFilter === 'today', icon: CheckCircle2, onClick: () => { setViewMode('list'); setDateFilter('today'); } },
-            { label: 'Week', active: viewMode !== 'calendar' && dateFilter === 'week', icon: CalendarRange, onClick: () => { setViewMode('list'); setDateFilter('week'); } },
-            { label: 'All', active: viewMode !== 'calendar' && dateFilter === 'all', icon: List, onClick: () => { setViewMode('list'); setDateFilter('all'); } },
-            { label: 'Calendar', active: viewMode === 'calendar', icon: CalendarIcon, onClick: () => setViewMode('calendar') },
+            { label: 'Today', active: activeSection === 'tasks' && viewMode !== 'calendar' && dateFilter === 'today', icon: CheckCircle2, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('list'); setDateFilter('today'); } },
+            { label: 'Week', active: activeSection === 'tasks' && viewMode !== 'calendar' && dateFilter === 'week', icon: CalendarRange, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('list'); setDateFilter('week'); } },
+            { label: 'All', active: activeSection === 'tasks' && viewMode !== 'calendar' && dateFilter === 'all', icon: List, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('list'); setDateFilter('all'); } },
+            { label: 'Projects', active: activeSection === 'projects', icon: FolderKanban, onClick: () => { setActiveSection('projects'); setActiveProjectId(null); } },
+            { label: 'Calendar', active: activeSection === 'tasks' && viewMode === 'calendar', icon: CalendarIcon, onClick: () => { setActiveSection('tasks'); setActiveProjectId(null); setViewMode('calendar'); } },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -740,7 +932,7 @@ const ProtaskWorkspace: React.FC = () => {
               key={item.label}
               onClick={item.onClick}
               className={cn(
-                'flex flex-col items-center gap-0.5 px-3 py-1 text-[10px] font-medium cursor-pointer',
+                'flex flex-col items-center gap-0.5 px-2.5 py-1 text-[10px] font-medium cursor-pointer',
                 item.active ? 'text-ink' : 'text-ink-subtle'
               )}
             >
@@ -755,15 +947,22 @@ const ProtaskWorkspace: React.FC = () => {
       <Dialog open={quickAddOpen} onOpenChange={setQuickAddOpen}>
         <DialogContent className="max-w-lg p-5">
           <DialogHeader className="border-0 px-0 pb-3 pt-0">
-            <DialogTitle>New Task</DialogTitle>
+            <DialogTitle>
+              {activeSection === 'projects' && activeProject
+                ? `New item in ${activeProject.name}`
+                : 'New Task'}
+            </DialogTitle>
           </DialogHeader>
           <TaskComposer
+            key={`${activeSection}-${activeProjectId ?? 'none'}-${slotSeed.date ?? 'd'}-${slotSeed.time ?? 't'}`}
             compact
             calendars={calendars}
             tags={tags}
+            projects={projects}
             settings={settings}
             initialDate={slotSeed.date}
             initialTime={slotSeed.time}
+            initialProjectId={activeSection === 'projects' ? activeProjectId : null}
             onAddTask={handleAddTask}
             onCreateTag={handleQuickCreateTag}
             onSubmitted={() => setQuickAddOpen(false)}
@@ -776,6 +975,7 @@ const ProtaskWorkspace: React.FC = () => {
         task={editingTask}
         calendars={calendars}
         tags={tags}
+        projects={projects}
         settings={settings}
         onClose={() => setEditingTask(null)}
         onSave={async (id, patch) => {
@@ -784,6 +984,37 @@ const ProtaskWorkspace: React.FC = () => {
         }}
         onDelete={handleDeleteTask}
         onCreateTag={handleQuickCreateTag}
+      />
+
+      {/* Project Create / Edit Modal */}
+      <ProjectFormModal
+        open={projectForm.open}
+        project={projectForm.project}
+        initialTemplate={projectForm.template}
+        onClose={() => setProjectForm({ open: false, project: null, template: null })}
+        onSave={handleSaveProject}
+      />
+
+      {/* Project Delete Confirmation Modal */}
+      <DeleteProjectModal
+        project={deletingProject}
+        taskCount={
+          deletingProject
+            ? tasksRaw.filter(
+                (t) =>
+                  !t.deletedAt &&
+                  !t.archivedAt &&
+                  (t.projectId ?? null) === deletingProject.id
+              ).length
+            : 0
+        }
+        onClose={() => setDeletingProject(null)}
+        onDelete={handleDeleteProject}
+        onArchive={(id) => {
+          const target = projectMap.get(id);
+          if (target) return handleArchiveProject(target, true);
+          return Promise.resolve();
+        }}
       />
 
       {/* Manage Calendars & Tags */}

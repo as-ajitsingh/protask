@@ -22,13 +22,15 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
-import { formatShortcutLabel } from '@/lib/utils';
-import type { AppSettings, SyncState, UserProfile } from '@/types/domain';
+import { cn, formatShortcutLabel } from '@/lib/utils';
+import type { AppSettings, SyncState, UserProfile, WorkspaceSection } from '@/types/domain';
 
 interface HeaderProps {
   user: UserProfile;
   settings: AppSettings;
   syncState: SyncState;
+  activeSection: WorkspaceSection;
+  onSelectSection: (section: WorkspaceSection) => void;
   onSyncNow: () => void;
   onOpenCalendars: () => void;
   onOpenSettings: () => void;
@@ -42,6 +44,8 @@ export const Header: React.FC<HeaderProps> = ({
   user,
   settings,
   syncState,
+  activeSection,
+  onSelectSection,
   onSyncNow,
   onOpenCalendars,
   onOpenSettings,
@@ -109,23 +113,46 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 border-b border-transparent bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <button
-          onClick={onResetHome}
-          className="flex items-center gap-2 rounded-lg p-1.5 transition-colors hover:bg-surface-hover cursor-pointer"
-          aria-label="Protask home"
-        >
-          <BearMascot className="h-7 w-7" />
-        </button>
+      <div className="mx-auto grid h-16 max-w-6xl grid-cols-[1fr_auto_1fr] items-center px-4 sm:px-6">
+        <div className="flex items-center gap-3 justify-self-start">
+          <button
+            onClick={onResetHome}
+            className="flex items-center gap-2 rounded-lg p-1.5 transition-colors hover:bg-surface-hover cursor-pointer"
+            aria-label="Protask home"
+          >
+            <BearMascot className="h-7 w-7" />
+          </button>
+
+          <nav
+            aria-label="Workspace sections"
+            className="hidden items-center rounded-lg border border-line bg-surface-muted/80 p-0.5 md:inline-flex"
+          >
+            {(['tasks', 'projects'] as const).map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => onSelectSection(sec)}
+                className={cn(
+                  'cursor-pointer rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors',
+                  activeSection === sec
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                )}
+              >
+                {sec}
+              </button>
+            ))}
+          </nav>
+        </div>
 
         <button
           onClick={onResetHome}
-          className="select-none text-lg font-medium tracking-[0.28em] text-ink pl-[0.28em] sm:text-xl cursor-pointer"
+          className="select-none justify-self-center text-lg font-medium tracking-[0.28em] text-ink pl-[0.28em] sm:text-xl cursor-pointer"
         >
           PROTASK
         </button>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 justify-self-end">
           {renderSyncBadge()}
 
           <DropdownMenu>

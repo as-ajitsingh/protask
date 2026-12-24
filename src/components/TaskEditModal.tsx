@@ -16,6 +16,7 @@ import { cn, formatDuration } from '@/lib/utils';
 import type {
   AppSettings,
   CalendarBucket,
+  Project,
   RecurrenceFrequency,
   Tag,
   Task,
@@ -27,6 +28,7 @@ interface TaskEditModalProps {
   task: Task | null;
   calendars: CalendarBucket[];
   tags: Tag[];
+  projects?: Project[];
   settings: AppSettings;
   onClose: () => void;
   onSave: (id: string, patch: Partial<Task>) => Promise<void>;
@@ -38,6 +40,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
   task,
   calendars,
   tags,
+  projects = [],
   settings,
   onClose,
   onSave,
@@ -68,6 +71,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     description,
     calendarIds,
     tagIds,
+    projectId,
     size,
     durationOverride,
     priority,
@@ -225,6 +229,57 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
               )}
             </div>
           </div>
+
+          {/* Project */}
+          {projects.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-ink-muted">Project</span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => patchDraft({ projectId: null })}
+                  className={cn(
+                    'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                    !projectId
+                      ? 'border-accent bg-accent text-accent-foreground'
+                      : 'border-line bg-surface text-ink-muted hover:bg-surface-hover'
+                  )}
+                >
+                  None
+                </button>
+                {projects
+                  .filter((p) => !p.deletedAt && (!p.archivedAt || p.id === projectId))
+                  .map((p) => {
+                    const active = projectId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => patchDraft({ projectId: active ? null : p.id })}
+                        className={cn(
+                          'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                          active
+                            ? 'border-accent bg-accent text-accent-foreground'
+                            : 'border-line bg-surface text-ink-muted hover:bg-surface-hover'
+                        )}
+                      >
+                        {p.icon ? (
+                          <span aria-hidden="true" className="text-xs leading-none">
+                            {p.icon}
+                          </span>
+                        ) : (
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: p.color }}
+                          />
+                        )}
+                        {p.name}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
 
           {/* Calendars */}
           <div className="space-y-1.5">

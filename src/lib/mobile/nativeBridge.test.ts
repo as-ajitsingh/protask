@@ -125,4 +125,17 @@ describe('widget snapshot builder', () => {
     expect(resolveWidgetTheme({ ...base, theme: 'system', widgetTheme: 'match-app' })).toBe('system');
     expect(resolveWidgetTheme({ ...base, theme: 'dark', widgetTheme: 'light' })).toBe('light');
   });
+
+  it('excludes undated project tasks from widget payload while keeping dated ones', () => {
+    const settings = { ...createDefaultSettings(), showCompleted: true };
+    const tasks: Task[] = [
+      makeTask({ id: 'grocery', title: 'Milk', date: null, projectId: 'proj-shop' }),
+      makeTask({ id: 'flight', title: 'Book flight', date: '2026-12-22', projectId: 'proj-trip' }),
+      makeTask({ id: 'regular', title: 'Regular task', date: null, projectId: null }),
+    ];
+
+    const payload = buildWidgetSnapshotPayload(tasks, calendars, settings, '2026-12-22');
+    expect(payload.views.all.tasks.map((t) => t.id)).toEqual(['flight', 'regular']);
+    expect(payload.views.today.tasks.map((t) => t.id)).toEqual(['flight']);
+  });
 });
