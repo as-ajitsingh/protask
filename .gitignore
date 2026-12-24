@@ -13,3 +13,12 @@ android/.gradle
 ios/App/Pods
 *.tsbuildinfo
 brag*
+
+# Signing & native service credentials
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist

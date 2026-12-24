@@ -107,7 +107,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGoogleLogin, onLocalCont
       </div>
 
       <footer className="text-[11px] font-medium tracking-wide text-ink-subtle">
-        PROTASK ©2026 | All Rights Reserved
+        PROTASK ©2026 | MIT License
       </footer>
     </div>
   );
