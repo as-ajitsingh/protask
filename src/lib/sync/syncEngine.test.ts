@@ -521,4 +521,50 @@ describe('SyncEngine (via store and remote seams)', () => {
       't-remote',
     ]);
   });
+
+  it('clears Drive metadata and aborts in-flight sync persistence on logout', async () => {
+    const fakeStore = createFakeStore({
+      snapshot: makeSnapshot([makeTask('t1', 'First', '2026-12-23T01:00:00.000Z')]),
+      meta: {
+        driveFileId: 'file-1',
+        driveFolderId: 'folder-1',
+        driveBackupsFolderId: 'backups-1',
+        lastRemoteModifiedTime: '2026-12-23T01:00:00.000Z',
+        localDirty: true,
+        lastSyncedAt: '2026-12-23T01:00:00.000Z',
+        lastBackupAt: '2026-12-23T01:00:00.000Z',
+      },
+    });
+    const fakeRemote = createFakeRemote({
+      fileId: 'file-1',
+      modifiedTime: '2026-12-23T01:20:00.000Z',
+      snapshot: makeSnapshot([]),
+    });
+    const engine = createSyncEngine({
+      store: fakeStore.store,
+      remote: fakeRemote.remote,
+      env: createFakeEnv(),
+    });
+
+    const origDownload = fakeRemote.remote.downloadSnapshot;
+    fakeRemote.remote.downloadSnapshot = async (token, fileId) => {
+      const snap = await origDownload(token, fileId);
+      await engine.resetForLogout();
+      return snap;
+    };
+
+    const ok = await engine.syncNow();
+    expect(ok).toBe(false);
+    expect(fakeStore.getMeta()).toEqual({
+      driveFileId: null,
+      driveFolderId: null,
+      driveBackupsFolderId: null,
+      lastRemoteModifiedTime: null,
+      localDirty: false,
+      lastSyncedAt: null,
+      lastBackupAt: null,
+    });
+    expect(engine.getState().status).toBe('idle');
+    expect(engine.getState().driveFileId).toBeNull();
+  });
 });

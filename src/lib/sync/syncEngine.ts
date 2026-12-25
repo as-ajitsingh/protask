@@ -98,6 +98,7 @@ export interface SyncEngineInstance {
   markDirtyAndSchedule(delayMs?: number): void;
   scheduleSync(delayMs?: number): void;
   clearPendingAfterLocalReset(): Promise<void>;
+  resetForLogout(): Promise<void>;
   startPolling(intervalMs?: number): void;
   stopPolling(): void;
   syncNow(forceBackup?: boolean, manual?: boolean, silent?: boolean): Promise<boolean>;
@@ -149,6 +150,7 @@ export class SyncEngine implements SyncEngineInstance {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private running = false;
   private mutationSeq = 0;
+  private sessionGen = 0;
   private lastCompletedAtMs = 0;
   private state: SyncState = {
     status: 'idle',
@@ -238,6 +240,29 @@ export class SyncEngine implements SyncEngineInstance {
     });
   }
 
+  async resetForLogout(): Promise<void> {
+    this.sessionGen += 1;
+    this.mutationSeq += 1;
+    this.stopPolling();
+    this.lastCompletedAtMs = 0;
+    await this.store.setSyncMeta({
+      driveFileId: null,
+      driveFolderId: null,
+      driveBackupsFolderId: null,
+      lastRemoteModifiedTime: null,
+      localDirty: false,
+      lastSyncedAt: null,
+      lastBackupAt: null,
+    });
+    this.emit({
+      status: 'idle',
+      lastSyncedAt: null,
+      error: null,
+      driveFileId: null,
+      driveFolderId: null,
+    });
+  }
+
   startPolling(intervalMs = POLL_INTERVAL_MS): void {
     this.stopPolling();
     this.pollTimer = setInterval(() => {
@@ -262,12 +287,15 @@ export class SyncEngine implements SyncEngineInstance {
     folderId: string | null,
     backupsFolderId: string | null,
     snapshot: DriveSnapshot,
-    syncedAt: string
+    syncedAt: string,
+    genAtStart: number
   ): void {
     void (async () => {
       try {
         const folders = await this.remote.ensureFolders(token, folderId, backupsFolderId);
+        if (this.sessionGen !== genAtStart) return;
         await this.remote.saveRollingBackup(token, folders.backupsFolderId, snapshot);
+        if (this.sessionGen !== genAtStart) return;
         await this.store.setSyncMeta({
           driveFolderId: folders.folderId,
           driveBackupsFolderId: folders.backupsFolderId,
@@ -303,6 +331,8 @@ export class SyncEngine implements SyncEngineInstance {
 
     this.running = true;
     const seqAtStart = this.mutationSeq;
+    const genAtStart = this.sessionGen;
+    const isStaleSession = () => this.sessionGen !== genAtStart;
     if (!silent) {
       this.emit({ status: 'syncing', error: null });
     }
@@ -322,6 +352,7 @@ export class SyncEngine implements SyncEngineInstance {
       // FAST PATH: single tiny metadata check when fileId is cached
       if (fileId) {
         const remoteMeta = await this.remote.getFileMetadata(token, fileId);
+        if (isStaleSession()) return false;
         if (!remoteMeta || remoteMeta.trashed) {
           // File was deleted/trashed in Drive — fall back to folder recovery
           fileId = null;
@@ -348,9 +379,11 @@ export class SyncEngine implements SyncEngineInstance {
       // First-time setup or recovery: discover/create Drive folder & data file
       if (!fileId) {
         const folders = await this.remote.ensureFolders(token, folderId, backupsFolderId);
+        if (isStaleSession()) return false;
         folderId = folders.folderId;
         backupsFolderId = folders.backupsFolderId;
         const found = await this.remote.findDataFile(token, folderId);
+        if (isStaleSession()) return false;
         if (found) {
           fileId = found.id;
           remoteModifiedTime = found.modifiedTime;
@@ -361,7 +394,9 @@ export class SyncEngine implements SyncEngineInstance {
       // FAST PUSH: local changed, remote unchanged -> skip download & merge
       if (fileId && !remoteChanged && localDirty) {
         const localSnapshot = await this.store.exportSnapshot();
+        if (isStaleSession()) return false;
         const uploaded = await this.remote.uploadSnapshot(token, folderId, fileId, localSnapshot);
+        if (isStaleSession()) return false;
         fileId = uploaded.id;
         remoteModifiedTime = uploaded.modifiedTime ?? remoteModifiedTime;
         finalSnapshot = localSnapshot;
@@ -369,6 +404,7 @@ export class SyncEngine implements SyncEngineInstance {
         // FULL MERGE: remote changed on another device (or first sync)
         // Download first so local edits made during the network call are always included.
         const remoteSnapshot = await this.remote.downloadSnapshot(token, fileId);
+        if (isStaleSession()) return false;
         let mergedResult: {
           merged: DriveSnapshot;
           localNeedsPush: boolean;
@@ -388,24 +424,30 @@ export class SyncEngine implements SyncEngineInstance {
           }
         }
         finalSnapshot = mergedResult.merged;
+        if (isStaleSession()) return false;
 
         if (mergedResult.localNeedsPush || localDirty) {
           const uploaded = await this.remote.uploadSnapshot(token, folderId, fileId, finalSnapshot);
+          if (isStaleSession()) return false;
           fileId = uploaded.id;
           remoteModifiedTime = uploaded.modifiedTime ?? remoteModifiedTime;
         }
       } else {
         // Brand-new remote file creation
         const folders = await this.remote.ensureFolders(token, folderId, backupsFolderId);
+        if (isStaleSession()) return false;
         folderId = folders.folderId;
         backupsFolderId = folders.backupsFolderId;
         const localSnapshot = await this.store.exportSnapshot();
+        if (isStaleSession()) return false;
         const uploaded = await this.remote.uploadSnapshot(token, folderId, null, localSnapshot);
+        if (isStaleSession()) return false;
         fileId = uploaded.id;
         remoteModifiedTime = uploaded.modifiedTime;
         finalSnapshot = localSnapshot;
       }
 
+      if (isStaleSession()) return false;
       const syncedAt = this.env.nowIso();
       const editedDuringSync = this.mutationSeq !== seqAtStart;
 
@@ -429,7 +471,14 @@ export class SyncEngine implements SyncEngineInstance {
 
       const lastBackupMs = meta.lastBackupAt ? Date.parse(meta.lastBackupAt) : 0;
       if (finalSnapshot && (forceBackup || this.env.nowMs() - lastBackupMs > BACKUP_INTERVAL_MS)) {
-        this.queueBackgroundBackup(token, folderId, backupsFolderId, finalSnapshot, syncedAt);
+        this.queueBackgroundBackup(
+          token,
+          folderId,
+          backupsFolderId,
+          finalSnapshot,
+          syncedAt,
+          genAtStart
+        );
       }
 
       if (editedDuringSync) {
@@ -438,6 +487,7 @@ export class SyncEngine implements SyncEngineInstance {
 
       return true;
     } catch (err) {
+      if (isStaleSession()) return false;
       if (this.remote.isAuthError(err)) {
         this.emit({
           status: 'auth-required',

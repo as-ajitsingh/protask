@@ -452,12 +452,31 @@ export async function signInWithGoogle(promptMode: GooglePromptMode = 'select_ac
   return signInWithWebGis(clientId, promptMode);
 }
 
-export function revokeGoogleToken(accessToken?: string): void {
-  if (!accessToken) return;
-  try {
-    window.google?.accounts?.oauth2?.revoke(accessToken);
-  } catch {
-    // ignore revocation errors on sign out
+function postRevokeToken(token: string): void {
+  if (typeof fetch !== 'function') return;
+  void fetch('https://oauth2.googleapis.com/revoke', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token }).toString(),
+  }).catch(() => {
+    // Best-effort revocation on sign out
+  });
+}
+
+export function revokeGoogleToken(accessToken?: string, refreshToken?: string): void {
+  if (accessToken) {
+    try {
+      if (window.google?.accounts?.oauth2?.revoke) {
+        window.google.accounts.oauth2.revoke(accessToken);
+      } else {
+        postRevokeToken(accessToken);
+      }
+    } catch {
+      postRevokeToken(accessToken);
+    }
+  }
+  if (refreshToken) {
+    postRevokeToken(refreshToken);
   }
 }
 

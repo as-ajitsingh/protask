@@ -81,6 +81,7 @@ function makeDeps(overrides?: Partial<WorkspaceSessionDeps>) {
       hydrate: vi.fn(async () => {}),
       markDirtyAndSchedule: vi.fn(),
       clearPendingAfterLocalReset: vi.fn(async () => {}),
+      resetForLogout: vi.fn(async () => {}),
       startPolling: vi.fn(),
       stopPolling: vi.fn(),
       syncNow: vi.fn(async () => true),
@@ -189,5 +190,20 @@ describe('WorkspaceSession', () => {
     expect(deps.sync.clearPendingAfterLocalReset).toHaveBeenCalledTimes(1);
     expect(deps.sync.markDirtyAndSchedule).not.toHaveBeenCalled();
     expect(mirrorSnapshot).toHaveBeenCalledWith(emptySnapshot);
+  });
+
+  it('revokes access and refresh tokens and resets sync state on logout', async () => {
+    const { deps } = makeDeps();
+    const session = createWorkspaceSession(deps);
+    await session.logout({
+      mode: 'google',
+      email: 'user@example.com',
+      accessToken: 'acc-1',
+      refreshToken: 'ref-1',
+    });
+
+    expect(deps.revokeGoogleToken).toHaveBeenCalledWith('acc-1', 'ref-1');
+    expect(deps.sync.resetForLogout).toHaveBeenCalledTimes(1);
+    expect(deps.setUserProfile).toHaveBeenCalledWith(null);
   });
 });

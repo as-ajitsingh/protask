@@ -68,13 +68,14 @@ export interface WorkspaceSessionDeps {
   consumeWidgetLaunchAction: () => Promise<WidgetLaunchAction | null>;
   subscribeWidgetActions: (onAction: (event: WidgetActionEvent) => void) => Promise<() => void>;
   signInWithGoogle: () => Promise<UserProfile>;
-  revokeGoogleToken: (accessToken?: string) => void;
+  revokeGoogleToken: (accessToken?: string, refreshToken?: string) => void;
   sync: {
     getState: () => SyncState;
     subscribe: (listener: (state: SyncState) => void) => () => void;
     hydrate: () => Promise<void>;
     markDirtyAndSchedule: (delayMs?: number) => void;
     clearPendingAfterLocalReset: () => Promise<void>;
+    resetForLogout: () => Promise<void>;
     startPolling: (intervalMs?: number) => void;
     stopPolling: () => void;
     syncNow: (forceBackup?: boolean, manual?: boolean, silent?: boolean) => Promise<boolean>;
@@ -274,6 +275,7 @@ export class WorkspaceSession {
   async loginWithGoogle(): Promise<UserProfile> {
     const profile = await this.deps.signInWithGoogle();
     await this.deps.setUserProfile(profile);
+    this.deps.sync.startPolling(15_000);
     void this.deps.sync.syncNow(true);
     return profile;
   }
@@ -286,8 +288,9 @@ export class WorkspaceSession {
 
   async logout(currentUser: UserProfile | null): Promise<void> {
     if (currentUser?.mode === 'google') {
-      this.deps.revokeGoogleToken(currentUser.accessToken);
+      this.deps.revokeGoogleToken(currentUser.accessToken, currentUser.refreshToken);
     }
+    await this.deps.sync.resetForLogout();
     await this.deps.setUserProfile(null);
   }
 
