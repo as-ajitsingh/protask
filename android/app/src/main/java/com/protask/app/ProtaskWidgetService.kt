@@ -19,13 +19,21 @@ class ProtaskWidgetService : RemoteViewsService() {
     }
 }
 
+private data class FactorySnapshot(
+    val tasks: List<WidgetTaskRow>,
+    val palette: WidgetPalette,
+)
+
 private class ProtaskWidgetFactory(
     private val context: Context,
     private val appWidgetId: Int,
 ) : RemoteViewsService.RemoteViewsFactory {
 
-    private var tasks: List<WidgetTaskRow> = emptyList()
-    private var palette: WidgetPalette = ProtaskWidgetTheme.resolvePalette(context, null)
+    @Volatile
+    private var snapshot = FactorySnapshot(
+        tasks = emptyList(),
+        palette = ProtaskWidgetTheme.resolvePalette(context, null),
+    )
 
     override fun onCreate() {
         reloadData()
@@ -36,19 +44,24 @@ private class ProtaskWidgetFactory(
     }
 
     override fun onDestroy() {
-        tasks = emptyList()
+        snapshot = snapshot.copy(tasks = emptyList())
     }
 
     private fun reloadData() {
         val json = WidgetStore.readPayload(context)
         val scale = ProtaskWidgetTheme.resolveScaleCompensation(context, appWidgetId)
-        palette = ProtaskWidgetTheme.resolvePalette(context, json, scale)
-        tasks = WidgetStore.parseTasks(json)
+        snapshot = FactorySnapshot(
+            tasks = WidgetStore.parseTasks(json),
+            palette = ProtaskWidgetTheme.resolvePalette(context, json, scale),
+        )
     }
 
-    override fun getCount(): Int = tasks.size
+    override fun getCount(): Int = snapshot.tasks.size
 
     override fun getViewAt(position: Int): RemoteViews {
+        val current = snapshot
+        val tasks = current.tasks
+        val palette = current.palette
         val views = RemoteViews(context.packageName, R.layout.protask_widget_item)
         if (position < 0 || position >= tasks.size) return views
 

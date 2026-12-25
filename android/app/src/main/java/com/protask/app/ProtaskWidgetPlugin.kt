@@ -53,7 +53,7 @@ class ProtaskWidgetPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun updateTodayTasks(call: PluginCall) {
+    fun updateWidgetSnapshot(call: PluginCall) {
         val raw = call.getString("payload") ?: ""
         WidgetStore.writePayload(context, raw)
         ProtaskWidgetProvider.refreshAll(context)
@@ -90,21 +90,34 @@ class ProtaskWidgetPlugin : Plugin() {
 
     @PluginMethod
     fun consumeLaunchAction(call: PluginCall) {
-        val intent = activity?.intent
-        val action = intent?.getStringExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_ACTION)
-        val taskId = intent?.getStringExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_TASK_ID)
-
-        if (!action.isNullOrBlank()) {
-            intent.removeExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_ACTION)
-            intent.removeExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_TASK_ID)
+        val currentActivity = activity
+        if (currentActivity == null) {
+            call.resolve(
+                JSObject().apply {
+                    put("action", null)
+                    put("taskId", null)
+                }
+            )
+            return
         }
 
-        call.resolve(
-            JSObject().apply {
-                put("action", action)
-                put("taskId", taskId)
+        currentActivity.runOnUiThread {
+            val intent = currentActivity.intent
+            val action = intent?.getStringExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_ACTION)
+            val taskId = intent?.getStringExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_TASK_ID)
+
+            if (!action.isNullOrBlank()) {
+                intent.removeExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_ACTION)
+                intent.removeExtra(ProtaskWidgetProvider.EXTRA_LAUNCH_TASK_ID)
             }
-        )
+
+            call.resolve(
+                JSObject().apply {
+                    put("action", action)
+                    put("taskId", taskId)
+                }
+            )
+        }
     }
 
     companion object {

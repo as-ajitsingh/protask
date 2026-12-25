@@ -53,7 +53,7 @@ export interface WidgetPendingSettings {
 }
 
 interface ProtaskWidgetPlugin {
-  updateTodayTasks(options: { payload: string }): Promise<void>;
+  updateWidgetSnapshot(options: { payload: string }): Promise<void>;
   drainPendingToggles(): Promise<{ toggles: WidgetPendingToggle[] }>;
   drainPendingSettings(): Promise<{ settings: WidgetPendingSettings | null }>;
   consumeLaunchAction(): Promise<{ action: string | null; taskId?: string | null }>;
@@ -272,7 +272,7 @@ export async function pushWidgetSnapshot(
   if (detectPlatform() !== 'capacitor') return;
   try {
     const payload = JSON.stringify(buildWidgetSnapshotPayload(tasks, calendars, settings));
-    await ProtaskWidget.updateTodayTasks({ payload });
+    await ProtaskWidget.updateWidgetSnapshot({ payload });
   } catch {
     // ignore when plugin is unavailable on web/desktop
   }

@@ -41,7 +41,8 @@ internal fun interface WidgetToggleListener {
 
 internal object WidgetStore {
     private const val PREFS_NAME = "protask_widget_prefs"
-    private const val KEY_PAYLOAD = "today_payload"
+    // String value kept as "today_payload" for backward compatibility with installed widgets.
+    private const val KEY_WIDGET_PAYLOAD = "today_payload"
     private const val KEY_PENDING_TOGGLES = "pending_toggles"
     private const val KEY_PENDING_SETTINGS = "pending_widget_settings"
     private val VIEW_KEYS = listOf("today", "week", "all")
@@ -73,7 +74,7 @@ internal object WidgetStore {
 
     private fun readPayloadUnlocked(context: Context): JSONObject? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_PAYLOAD, null) ?: return null
+        val raw = prefs.getString(KEY_WIDGET_PAYLOAD, null) ?: return null
         if (raw.isBlank()) return null
         return try {
             JSONObject(raw)
@@ -86,14 +87,15 @@ internal object WidgetStore {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val finalPayload = if (rawPayload.isNotBlank()) {
             try {
-                applyPendingSettingsUnlocked(context, JSONObject(rawPayload)).toString()
+                val withSettings = applyPendingSettingsUnlocked(context, JSONObject(rawPayload))
+                applyPendingTogglesUnlocked(context, withSettings).toString()
             } catch (_: Exception) {
                 rawPayload
             }
         } else {
             rawPayload
         }
-        prefs.edit().putString(KEY_PAYLOAD, finalPayload).commit()
+        prefs.edit().putString(KEY_WIDGET_PAYLOAD, finalPayload).commit()
     }
 
     fun parseTasks(json: JSONObject?, view: String = resolveView(json)): List<WidgetTaskRow> {
@@ -149,6 +151,31 @@ internal object WidgetStore {
         }
     }
 
+    private fun applyPendingTogglesUnlocked(context: Context, payloadJson: JSONObject): JSONObject {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PENDING_TOGGLES, null) ?: return payloadJson
+        if (raw.isBlank()) return payloadJson
+        return try {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return payloadJson
+            val showCompleted = payloadJson.optBoolean("showCompleted", true)
+            val viewsObj = payloadJson.optJSONObject("views") ?: return payloadJson
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                if (id.isBlank()) continue
+                val targetCompleted = obj.optBoolean("completed", false)
+                for (key in VIEW_KEYS) {
+                    val bucket = viewsObj.optJSONObject(key) ?: continue
+                    toggleBucket(bucket, id, showCompleted, targetCompleted)
+                }
+            }
+            payloadJson
+        } catch (_: Exception) {
+            payloadJson
+        }
+    }
+
     fun saveNativeSettings(
         context: Context,
         widgetView: String,
@@ -178,7 +205,7 @@ internal object WidgetStore {
 
         prefs.edit()
             .putString(KEY_PENDING_SETTINGS, overrideObj.toString())
-            .putString(KEY_PAYLOAD, payload.toString())
+            .putString(KEY_WIDGET_PAYLOAD, payload.toString())
             .commit()
     }
 
@@ -222,23 +249,29 @@ internal object WidgetStore {
         }
     }
 
-    private fun toggleBucket(bucket: JSONObject, taskId: String, showCompleted: Boolean): Boolean? {
+    private fun toggleBucket(
+        bucket: JSONObject,
+        taskId: String,
+        showCompleted: Boolean,
+        targetCompleted: Boolean? = null,
+    ): Boolean? {
         val tasks = bucket.optJSONArray("tasks") ?: return null
         var newCompletedState: Boolean? = null
+        var changed = false
         val incomplete = ArrayList<JSONObject>()
         val completedList = ArrayList<JSONObject>()
-        var totalCompleted = 0
 
         for (i in 0 until tasks.length()) {
             val obj = tasks.optJSONObject(i) ?: continue
             var isCompleted = obj.optBoolean("completed", false)
             if (obj.optString("id") == taskId) {
-                isCompleted = !isCompleted
+                val next = targetCompleted ?: !isCompleted
+                changed = next != isCompleted
+                isCompleted = next
                 obj.put("completed", isCompleted)
                 newCompletedState = isCompleted
             }
             if (isCompleted) {
-                totalCompleted += 1
                 if (showCompleted) {
                     completedList.add(obj)
                 }
@@ -253,12 +286,18 @@ internal object WidgetStore {
         for (item in completedList) nextArray.put(item)
         bucket.put("tasks", nextArray)
 
-        val remainingCount = incomplete.size
-        val completedCount = if (showCompleted) {
-            totalCompleted
+        // Delta-adjust counts so lists truncated at the 50-task bridge limit don't drift.
+        val prevRemaining = bucket.optInt("remainingCount", incomplete.size)
+        val prevCompleted = bucket.optInt("completedCount", completedList.size)
+        val remainingCount = if (changed) {
+            if (finalState) maxOf(0, prevRemaining - 1) else prevRemaining + 1
         } else {
-            val prevCompleted = bucket.optInt("completedCount", 0)
+            prevRemaining
+        }
+        val completedCount = if (changed) {
             if (finalState) prevCompleted + 1 else maxOf(0, prevCompleted - 1)
+        } else {
+            prevCompleted
         }
         bucket.put("remainingCount", remainingCount)
         bucket.put("completedCount", completedCount)
@@ -308,7 +347,7 @@ internal object WidgetStore {
 
             val resolved = finalState ?: return null
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().putString(KEY_PAYLOAD, json.toString()).commit()
+            prefs.edit().putString(KEY_WIDGET_PAYLOAD, json.toString()).commit()
             recordPendingToggleUnlocked(context, taskId, resolved)
             resolved
         }
