@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import java.util.concurrent.Executors
 
 class ProtaskWidgetProvider : AppWidgetProvider() {
 
@@ -38,28 +37,8 @@ class ProtaskWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_WIDGET_ITEM_CLICK -> {
-                val itemAction = intent.getStringExtra(EXTRA_ITEM_ACTION) ?: return
-                val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return
-                when (itemAction) {
-                    ITEM_ACTION_TOGGLE -> {
-                        val pendingResult = goAsync()
-                        val appContext = context.applicationContext
-                        toggleExecutor.execute {
-                            try {
-                                if (WidgetStore.toggleTask(appContext, taskId) != null) {
-                                    refreshAll(appContext)
-                                }
-                            } finally {
-                                pendingResult.finish()
-                            }
-                        }
-                    }
-                    ITEM_ACTION_EDIT -> launchAppWithAction(context, ACTION_EDIT_TASK, taskId)
-                }
-            }
-            Intent.ACTION_CONFIGURATION_CHANGED -> refreshAll(context)
+        if (intent.action == Intent.ACTION_CONFIGURATION_CHANGED) {
+            refreshAll(context)
         }
     }
 
@@ -77,8 +56,6 @@ class ProtaskWidgetProvider : AppWidgetProvider() {
         const val ACTION_OPEN_TODAY = "open_today"
         const val ACTION_OPEN_WEEK = "open_week"
         const val ACTION_OPEN_ALL = "open_all"
-
-        private val toggleExecutor = Executors.newSingleThreadExecutor()
 
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -102,7 +79,7 @@ class ProtaskWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-        private fun launchAppWithAction(context: Context, action: String, taskId: String? = null) {
+        fun launchAppWithAction(context: Context, action: String, taskId: String? = null) {
             context.startActivity(buildLaunchIntent(context, action, taskId))
         }
 
@@ -172,7 +149,7 @@ class ProtaskWidgetProvider : AppWidgetProvider() {
             views.setRemoteAdapter(R.id.widget_list, serviceIntent)
             views.setEmptyView(R.id.widget_list, R.id.widget_empty)
 
-            val itemClickIntent = Intent(context, ProtaskWidgetProvider::class.java).apply {
+            val itemClickIntent = Intent(context, ProtaskWidgetClickReceiver::class.java).apply {
                 action = ACTION_WIDGET_ITEM_CLICK
             }
             val itemClickPending = PendingIntent.getBroadcast(
