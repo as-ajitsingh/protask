@@ -141,10 +141,13 @@ const ProtaskWorkspace: React.FC = () => {
   );
 
   useEffect(() => {
-    if (storedSettings) {
-      setSettings(storedSettings);
-      setVisibleCount(storedSettings.pageSize);
-    }
+    if (!storedSettings) return;
+    setSettings((prev) => {
+      if (prev.updatedAt === storedSettings.updatedAt && JSON.stringify(prev) === JSON.stringify(storedSettings)) {
+        return prev;
+      }
+      return storedSettings;
+    });
   }, [storedSettings]);
 
   // Boot workspace lifecycle via WorkspaceSession
@@ -435,6 +438,8 @@ const ProtaskWorkspace: React.FC = () => {
     [toast]
   );
 
+  const handleFetchBackups = useCallback(() => workspaceSession.fetchBackups(), []);
+
   const showShortcuts = supportsKeyboardShortcuts();
 
   // Keyboard shortcuts (Web & Desktop only)
@@ -444,6 +449,7 @@ const ProtaskWorkspace: React.FC = () => {
       const target = e.target as HTMLElement | null;
       const inInput =
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+      const modalOpen = Boolean(document.querySelector('[role="dialog"]'));
 
       const s = settings.shortcuts;
       if (matchesCombo(e, s.openSettings)) {
@@ -460,14 +466,14 @@ const ProtaskWorkspace: React.FC = () => {
         void handleSyncNow();
       } else if (matchesCombo(e, s.quickAdd)) {
         e.preventDefault();
-        if (window.innerWidth < 768) {
+        if (window.innerWidth < 768 || activeSection === 'projects') {
           setSlotSeed({ date: null, time: null });
           setQuickAddOpen(true);
         } else {
           composerTitleRef.current?.focus();
           composerTitleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
-      } else if (!inInput) {
+      } else if (!inInput && !modalOpen) {
         if (matchesCombo(e, s.search)) {
           e.preventDefault();
           searchInputRef.current?.focus();
@@ -503,7 +509,7 @@ const ProtaskWorkspace: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user, showShortcuts, settings.shortcuts, handleSyncNow]);
+  }, [user, showShortcuts, settings.shortcuts, handleSyncNow, activeSection]);
 
   const liveProjectIds = useMemo(
     () => new Set(projectsRaw.filter((p) => !p.deletedAt).map((p) => p.id)),
@@ -589,8 +595,8 @@ const ProtaskWorkspace: React.FC = () => {
       />
 
       <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col gap-5 px-4 pt-2 sm:px-6">
-        {/* Composer card (kept visible on Tasks & Projects Hub so toggling never jumps) */}
-        {!(activeSection === 'projects' && activeProject) && (
+        {/* Composer card (Tasks view only; Projects has its own scoped quick-add) */}
+        {activeSection === 'tasks' && (
           <div className="hidden md:block">
             <TaskComposer
               calendars={calendars}
@@ -607,6 +613,7 @@ const ProtaskWorkspace: React.FC = () => {
         {activeSection === 'projects' ? (
           activeProject ? (
             <ProjectDetailView
+              key={activeProject.id}
               project={activeProject}
               tasks={tasksRaw}
               calendars={calendars}
@@ -1098,7 +1105,7 @@ const ProtaskWorkspace: React.FC = () => {
           const nextSettings = await workspaceSession.resetData(includeSamples);
           setSettings(nextSettings);
         }}
-        onFetchBackups={() => workspaceSession.fetchBackups()}
+        onFetchBackups={handleFetchBackups}
         onRestoreBackup={async (backupId) => {
           const nextSettings = await workspaceSession.restoreBackup(backupId);
           setSettings(nextSettings);

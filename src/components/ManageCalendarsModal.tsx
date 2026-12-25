@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, Star, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
@@ -21,6 +21,45 @@ interface ManageCalendarsModalProps {
   onUpdateTag: (id: string, patch: Partial<Tag>) => Promise<void>;
   onDeleteTag: (id: string) => Promise<void>;
 }
+
+const InlineNameInput: React.FC<{
+  value: string;
+  onCommit: (nextName: string) => void;
+}> = ({ value, onCommit }) => {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setDraft(value);
+      return;
+    }
+    if (trimmed !== value) {
+      onCommit(trimmed);
+    }
+  };
+
+  return (
+    <input
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(value);
+          e.currentTarget.blur();
+        }
+      }}
+      className="flex-1 bg-transparent text-sm font-medium text-ink focus:outline-none"
+    />
+  );
+};
 
 export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
   open,
@@ -125,10 +164,9 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
                       className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
                       aria-label={`Change color for ${cal.name}`}
                     />
-                    <input
+                    <InlineNameInput
                       value={cal.name}
-                      onChange={(e) => void onUpdateCalendar(cal.id, { name: e.target.value })}
-                      className="flex-1 bg-transparent text-sm font-medium text-ink focus:outline-none"
+                      onCommit={(name) => void onUpdateCalendar(cal.id, { name })}
                     />
                     <button
                       onClick={() => void onSetDefaultCalendar(cal.id)}
@@ -166,10 +204,9 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
                     className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
                     aria-label={`Change color for ${tag.name}`}
                   />
-                  <input
+                  <InlineNameInput
                     value={tag.name}
-                    onChange={(e) => void onUpdateTag(tag.id, { name: e.target.value })}
-                    className="flex-1 bg-transparent text-sm font-medium text-ink focus:outline-none"
+                    onCommit={(name) => void onUpdateTag(tag.id, { name })}
                   />
                   <button
                     onClick={() => void onDeleteTag(tag.id)}

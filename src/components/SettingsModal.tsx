@@ -136,11 +136,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (!open || tab !== 'sync' || user.mode !== 'google') return;
+    let active = true;
     setLoadingBackups(true);
     onFetchBackups()
-      .then(setBackups)
-      .catch(() => setBackups([]))
-      .finally(() => setLoadingBackups(false));
+      .then((list) => {
+        if (active) setBackups(list);
+      })
+      .catch(() => {
+        if (active) setBackups([]);
+      })
+      .finally(() => {
+        if (active) setLoadingBackups(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [open, tab, user.mode, syncState.lastSyncedAt, onFetchBackups]);
 
   const handleExport = async () => {
@@ -480,7 +490,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Sync Now
                       </Button>
                     ) : (
-                      <Button size="sm" onClick={onConnectGoogle}>
+                      <Button
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await onConnectGoogle();
+                          } catch (err) {
+                            onToast('Google sign-in failed', {
+                              description: err instanceof Error ? err.message : undefined,
+                              variant: 'error',
+                            });
+                          }
+                        }}
+                      >
                         Connect Google
                       </Button>
                     )}
@@ -517,8 +539,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               size="sm"
                               variant="ghost"
                               onClick={async () => {
-                                await onRestoreBackup(b.id);
-                                onToast('Backup restored', { variant: 'success' });
+                                try {
+                                  await onRestoreBackup(b.id);
+                                  onToast('Backup restored', { variant: 'success' });
+                                } catch (err) {
+                                  onToast('Restore failed', {
+                                    description: err instanceof Error ? err.message : undefined,
+                                    variant: 'error',
+                                  });
+                                }
                               }}
                             >
                               Restore
