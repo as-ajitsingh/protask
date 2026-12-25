@@ -1,4 +1,10 @@
 (() => {
+  // Redirect legacy #google-drive-setup hash links (e.g. from v1.0.0 DMG) to the FAQ page
+  if (window.location.hash === '#google-drive-setup') {
+    window.location.replace('./faq.html#google-drive-setup');
+    return;
+  }
+
   const THEME_KEY = 'protask-pages-theme';
   const html = document.documentElement;
   const header = document.querySelector('.site-header');
