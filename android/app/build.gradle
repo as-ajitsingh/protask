@@ -42,8 +42,24 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+    signingConfigs {
+        def keystorePath = System.getenv('PROTASK_KEYSTORE_PATH')
+        if (keystorePath) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv('PROTASK_KEYSTORE_PASSWORD') ?: ''
+                keyAlias System.getenv('PROTASK_KEY_ALIAS') ?: ''
+                keyPassword System.getenv('PROTASK_KEY_PASSWORD') ?: ''
+            }
+        }
+    }
     buildTypes {
         release {
+            // Configure signing via PROTASK_KEYSTORE_* env vars when producing store builds.
+            if (signingConfigs.findByName('release') != null) {
+                signingConfig signingConfigs.release
+            }
+            // Enable R8 (minifyEnabled true) only after verifying Capacitor keep rules with an Android SDK build.
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
