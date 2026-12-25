@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Cloud,
@@ -92,6 +93,7 @@ function OptionGrid<T extends string>({
       <div className={cn('grid gap-2', colsClass)}>
         {options.map((opt) => (
           <button
+            type="button"
             key={opt.value}
             onClick={() => onSelect(opt.value)}
             className={cn(
@@ -134,6 +136,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-fetch Drive backup list after each completed sync
   useEffect(() => {
     if (!open || tab !== 'sync' || user.mode !== 'google') return;
     let active = true;
@@ -205,6 +208,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             {visibleTabs.map(({ key, label, shortLabel, icon: Icon }) => (
               <button
+                type="button"
                 key={key}
                 onClick={() => setTab(key)}
                 className={cn(
@@ -230,6 +234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="grid grid-cols-3 gap-2">
                     {(['light', 'dark', 'system'] as ThemeMode[]).map((mode) => (
                       <button
+                        type="button"
                         key={mode}
                         onClick={() => void onUpdateSettings({ theme: mode })}
                         className={cn(
@@ -250,6 +255,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     {(['comfortable', 'compact'] as DensityMode[]).map((d) => (
                       <button
+                        type="button"
                         key={d}
                         onClick={() => void onUpdateSettings({ density: d })}
                         className={cn(

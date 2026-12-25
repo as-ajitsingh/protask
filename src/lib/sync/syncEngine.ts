@@ -310,7 +310,7 @@ export class SyncEngine implements SyncEngineInstance {
     }
 
     let user = await this.store.getUserProfile();
-    if (!user || user.mode !== 'google') {
+    if (user?.mode !== 'google') {
       this.emit({ status: 'idle', error: null });
       return false;
     }
@@ -343,7 +343,11 @@ export class SyncEngine implements SyncEngineInstance {
     }
 
     try {
-      const token = user.accessToken!;
+      const token = freshUser.accessToken;
+      if (!token) {
+        this.emit({ status: 'auth-required', error: 'Session expired. Reconnect Google to sync.' });
+        return false;
+      }
       const meta = await this.store.getSyncMeta();
       let folderId = meta.driveFolderId;
       let backupsFolderId = meta.driveBackupsFolderId;

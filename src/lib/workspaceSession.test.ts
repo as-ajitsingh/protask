@@ -131,7 +131,7 @@ describe('WorkspaceSession', () => {
         { id: 't1', completed: true },
         { id: 't2', completed: false },
       ],
-      getTaskById: async (id) => makeTask(id, id === 't2' ? false : false),
+      getTaskById: async () => makeTask('t1', false),
     });
     const session = createWorkspaceSession(deps);
     await session.reconcilePendingWidgetChanges(() => {});

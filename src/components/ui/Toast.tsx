@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import type React from 'react';
+import { createContext, useCallback, useContext, useState } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { cn, uid } from '@/lib/utils';
 
@@ -60,6 +61,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               {item.description && <p className="mt-0.5 text-xs text-ink-muted">{item.description}</p>}
             </div>
             <button
+              type="button"
               onClick={() => dismiss(item.id)}
               className="rounded p-0.5 text-ink-subtle hover:bg-surface-hover hover:text-ink cursor-pointer"
               aria-label="Dismiss"

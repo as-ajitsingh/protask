@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Calendar as CalendarIcon,
@@ -527,6 +528,7 @@ const ProtaskWorkspace: React.FC = () => {
     return sortTasks(filtered);
   }, [tasksRaw, dateFilter, searchQuery, settings.showCompleted, settings.startOfWeek, selectedCalendarId, selectedTagId, liveProjectIds]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset pagination when active filters change
   useEffect(() => {
     setPage(1);
     setVisibleCount(settings.pageSize);
@@ -668,6 +670,7 @@ const ProtaskWorkspace: React.FC = () => {
               {/* Mobile View Mode Switcher (aligned cleanly with Tasks heading) */}
               <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5 md:hidden">
                 <button
+                  type="button"
                   onClick={() => setViewMode('list')}
                   aria-label="List view"
                   className={cn(
@@ -678,6 +681,7 @@ const ProtaskWorkspace: React.FC = () => {
                   <List className="h-3.5 w-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewMode('grid')}
                   aria-label="Grid view"
                   className={cn(
@@ -688,6 +692,7 @@ const ProtaskWorkspace: React.FC = () => {
                   <LayoutGrid className="h-3.5 w-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewMode('calendar')}
                   aria-label="Calendar view"
                   className={cn(
@@ -712,6 +717,7 @@ const ProtaskWorkspace: React.FC = () => {
                 />
                 {searchQuery && (
                   <button
+                    type="button"
                     onClick={() => setSearchQuery('')}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-subtle hover:text-ink cursor-pointer"
                     aria-label="Clear search"
@@ -725,6 +731,7 @@ const ProtaskWorkspace: React.FC = () => {
               <div className="hidden rounded-lg border border-line bg-surface-muted p-0.5 md:inline-flex">
                 {(['today', 'week', 'all'] as DateFilter[]).map((f) => (
                   <button
+                    type="button"
                     key={f}
                     onClick={() => setDateFilter(f)}
                     className={cn(
@@ -742,6 +749,7 @@ const ProtaskWorkspace: React.FC = () => {
               {/* Desktop View Mode Switcher (List / Grid / Calendar) */}
               <div className="hidden rounded-lg border border-line bg-surface-muted p-0.5 md:inline-flex">
                 <button
+                  type="button"
                   onClick={() => setViewMode('list')}
                   title={showShortcuts ? 'List view (1)' : 'List view'}
                   aria-label="List view"
@@ -753,6 +761,7 @@ const ProtaskWorkspace: React.FC = () => {
                   <List className="h-3.5 w-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewMode('grid')}
                   title={showShortcuts ? 'Grid view (2)' : 'Grid view'}
                   aria-label="Grid view"
@@ -764,6 +773,7 @@ const ProtaskWorkspace: React.FC = () => {
                   <LayoutGrid className="h-3.5 w-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewMode('calendar')}
                   title={showShortcuts ? 'Calendar time-block view (3)' : 'Calendar view'}
                   aria-label="Calendar view"
@@ -785,6 +795,7 @@ const ProtaskWorkspace: React.FC = () => {
                 const active = selectedCalendarId === cal.id;
                 return (
                   <button
+                    type="button"
                     key={cal.id}
                     onClick={() => setSelectedCalendarId(active ? null : cal.id)}
                     className={cn(
@@ -801,6 +812,7 @@ const ProtaskWorkspace: React.FC = () => {
               })}
               {activeTagFilter && (
                 <button
+                  type="button"
                   onClick={() => setSelectedTagId(null)}
                   className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-medium text-accent-foreground cursor-pointer"
                 >
@@ -896,6 +908,7 @@ const ProtaskWorkspace: React.FC = () => {
               ) : (
                 Array.from({ length: totalPages }, (_, idx) => idx + 1).map((p) => (
                   <button
+                    type="button"
                     key={p}
                     onClick={() => setPage(p)}
                     className={cn(
@@ -917,11 +930,12 @@ const ProtaskWorkspace: React.FC = () => {
       </main>
 
       <footer className="mt-10 hidden text-center text-[11px] font-medium tracking-wide text-ink-subtle md:block">
-        PROTASK ©2026 | All Rights Reserved
+        PROTASK ©2026 | MIT License
       </footer>
 
       {/* Mobile Floating Quick-Add Button */}
       <button
+        type="button"
         onClick={() => {
           setSlotSeed({ date: null, time: null });
           setQuickAddOpen(true);
@@ -945,6 +959,7 @@ const ProtaskWorkspace: React.FC = () => {
           const Icon = item.icon;
           return (
             <button
+              type="button"
               key={item.label}
               onClick={item.onClick}
               className={cn(

@@ -534,7 +534,7 @@ export function revokeGoogleToken(accessToken?: string, refreshToken?: string): 
 }
 
 export function isTokenExpired(profile: UserProfile | null): boolean {
-  if (!profile || profile.mode !== 'google') return true;
+  if (profile?.mode !== 'google') return true;
   if (!profile.accessToken) return true;
   if (!profile.expiresAt) return false;
   return Date.now() >= profile.expiresAt - 60_000;

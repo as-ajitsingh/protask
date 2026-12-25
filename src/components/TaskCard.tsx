@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import {
   Check,
   CheckSquare,
@@ -76,14 +76,17 @@ export const TaskCard: React.FC<TaskCardProps> = ({
               title={`Priority: ${PRIORITY_META[task.priority].label}`}
             />
           )}
-          <h3
-            onClick={() => onEdit(task)}
-            className={cn(
-              'cursor-pointer truncate text-[14px] font-semibold text-ink transition-colors hover:underline',
-              task.completed && 'line-through text-ink-subtle'
-            )}
-          >
-            {task.title}
+          <h3 className="min-w-0 truncate text-[14px] font-semibold">
+            <button
+              type="button"
+              onClick={() => onEdit(task)}
+              className={cn(
+                'max-w-full cursor-pointer truncate text-left text-ink transition-colors hover:underline',
+                task.completed && 'line-through text-ink-subtle'
+              )}
+            >
+              {task.title}
+            </button>
           </h3>
         </div>
 
@@ -183,6 +186,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         )}
       >
         <button
+          type="button"
           onClick={() => onToggleComplete(task.id)}
           title={task.completed ? 'Mark incomplete' : 'Mark complete'}
           aria-label={task.completed ? 'Mark incomplete' : 'Mark complete'}
@@ -197,6 +201,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </button>
 
         <button
+          type="button"
           onClick={() => onEdit(task)}
           title="Edit task"
           aria-label="Edit task"
@@ -206,6 +211,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </button>
 
         <button
+          type="button"
           onClick={() => onDelete(task.id)}
           title="Delete task"
           aria-label="Delete task"

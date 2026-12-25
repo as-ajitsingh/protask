@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import {
   CalendarDays,
   Cloud,
@@ -55,6 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
     if (user.mode === 'local') {
       return (
         <button
+          type="button"
           onClick={onConnectGoogle}
           title="Connect Google Drive for sync"
           className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink sm:inline-flex cursor-pointer"
@@ -89,6 +91,7 @@ export const Header: React.FC<HeaderProps> = ({
 
     return (
       <button
+        type="button"
         onClick={syncState.status === 'auth-required' ? onConnectGoogle : onSyncNow}
         title={syncState.error ?? 'Click to sync with Google Drive'}
         className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink sm:inline-flex cursor-pointer"
@@ -102,6 +105,8 @@ export const Header: React.FC<HeaderProps> = ({
   const showShortcuts = supportsKeyboardShortcuts();
   const [avatarError, setAvatarError] = useState(false);
 
+  // Reset avatar fallback state whenever the account photo URL changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional reset when user.picture changes
   useEffect(() => {
     setAvatarError(false);
   }, [user.picture]);
@@ -112,6 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="sticky top-0 z-30 border-b border-transparent bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="mx-auto grid h-16 max-w-6xl grid-cols-[1fr_auto_1fr] items-center px-4 sm:px-6">
         <button
+          type="button"
           onClick={onResetHome}
           className="flex items-center gap-2 justify-self-start rounded-lg p-1.5 transition-colors hover:bg-surface-hover cursor-pointer"
           aria-label="Protask home"
@@ -120,6 +126,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <button
+          type="button"
           onClick={onResetHome}
           className="select-none justify-self-center text-lg font-medium tracking-[0.28em] text-ink pl-[0.28em] sm:text-xl cursor-pointer"
         >
@@ -132,6 +139,7 @@ export const Header: React.FC<HeaderProps> = ({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
+                type="button"
                 className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-line bg-surface shadow-xs transition-transform hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-accent/30 cursor-pointer"
                 aria-label="My Account menu"
               >

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import { addDays, format, isToday, parseISO, startOfWeek } from 'date-fns';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -157,6 +158,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5">
           {(['day', 'week'] as const).map((m) => (
             <button
+              type="button"
               key={m}
               onClick={() => setMode(m)}
               className={cn(
@@ -295,6 +297,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <div className="flex flex-wrap gap-1.5">
             {tasksByDate.unscheduled.slice(0, 12).map((t) => (
               <button
+                type="button"
                 key={t.id}
                 onClick={() => onEditTask(t)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-hover cursor-pointer"

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Star, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
@@ -105,6 +106,7 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
           <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5">
             {(['calendars', 'tags'] as const).map((t) => (
               <button
+                type="button"
                 key={t}
                 onClick={() => setTab(t)}
                 className={cn(
@@ -169,6 +171,7 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
                       onCommit={(name) => void onUpdateCalendar(cal.id, { name })}
                     />
                     <button
+                      type="button"
                       onClick={() => void onSetDefaultCalendar(cal.id)}
                       title={isDef ? 'Default calendar' : 'Set as default'}
                       className={cn(
@@ -179,6 +182,7 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
                       <Star className={cn('h-3.5 w-3.5', isDef && 'fill-current')} />
                     </button>
                     <button
+                      type="button"
                       onClick={() => void onDeleteCalendar(cal.id)}
                       disabled={calendars.length <= 1}
                       title="Delete calendar"
@@ -209,6 +213,7 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
                     onCommit={(name) => void onUpdateTag(tag.id, { name })}
                   />
                   <button
+                    type="button"
                     onClick={() => void onDeleteTag(tag.id)}
                     title="Delete tag"
                     className="rounded p-1 text-ink-subtle hover:text-danger cursor-pointer"

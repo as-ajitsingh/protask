@@ -63,6 +63,7 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
     [projects, searchQuery, showArchived]
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset pagination batch when search or archive filter changes
   useEffect(() => {
     setVisibleCount(INITIAL_PROJECT_BATCH);
   }, [searchQuery, showArchived]);
