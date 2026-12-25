@@ -304,6 +304,22 @@ export async function archiveOldCompletedTasks(autoArchiveDays: number): Promise
   return toArchive.length;
 }
 
+export async function listAllTasks(): Promise<Task[]> {
+  return db.tasks.toArray();
+}
+
+export async function listAllCalendars(): Promise<CalendarBucket[]> {
+  return db.calendars.toArray();
+}
+
+export async function listAllTags(): Promise<Tag[]> {
+  return db.tags.toArray();
+}
+
+export async function listAllProjects(): Promise<Project[]> {
+  return db.projects.toArray();
+}
+
 export async function createCalendar(name: string, color: string): Promise<CalendarBucket> {
   const ts = nowIso();
   const cal: CalendarBucket = {

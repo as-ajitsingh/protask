@@ -68,6 +68,9 @@ function makeDeps(overrides?: Partial<WorkspaceSessionDeps>) {
       };
     },
     hideSplashScreen: vi.fn(async () => {}),
+    syncStatusBarTheme: vi.fn(async () => {}),
+    registerBackButtonHandler: vi.fn(async () => () => {}),
+    scheduleTaskReminders: vi.fn(async () => {}),
     pushWidgetSnapshot: vi.fn(async () => {}),
     drainPendingWidgetToggles: vi.fn(async () => []),
     drainPendingWidgetSettings: vi.fn(async () => null),

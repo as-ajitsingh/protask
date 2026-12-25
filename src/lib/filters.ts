@@ -190,10 +190,14 @@ export interface ProjectSummary {
   previewTasks: Task[];
 }
 
-export function computeProjectSummary(projectId: string, tasks: Task[]): ProjectSummary {
-  const items = tasks.filter(
+export function getActiveProjectTasks(projectId: string, tasks: Task[]): Task[] {
+  return tasks.filter(
     (t) => !t.deletedAt && !t.archivedAt && (t.projectId ?? null) === projectId
   );
+}
+
+export function computeProjectSummary(projectId: string, tasks: Task[]): ProjectSummary {
+  const items = getActiveProjectTasks(projectId, tasks);
   const completed = items.filter((t) => t.completed).length;
   const incomplete = sortTasks(items.filter((t) => !t.completed));
   const datedCount = incomplete.filter((t) => Boolean(t.date)).length;

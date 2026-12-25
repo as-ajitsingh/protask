@@ -12,6 +12,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { WorkspaceSectionSwitcher } from '@/components/WorkspaceSectionSwitcher';
 import { Button } from '@/components/ui/Button';
 import { PROJECT_TEMPLATES, type ProjectTemplate } from '@/lib/defaults';
 import { computeProjectSummary, filterProjects } from '@/lib/filters';
@@ -94,33 +95,12 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
         <div className="flex items-center justify-between gap-2 md:justify-start">
           {/* Heading switcher (consistent across desktop & mobile) */}
           {onSelectSection ? (
-            <nav
-              aria-label="Workspace sections"
-              className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted p-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => onSelectSection('tasks')}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:text-ink"
-              >
-                <span>Tasks</span>
-                {taskCount !== undefined && (
-                  <span className="rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-subtle">
-                    {taskCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectSection('projects')}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-surface px-2.5 py-1 text-xs font-semibold text-ink shadow-xs transition-colors"
-              >
-                <span>Projects</span>
-                <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-subtle">
-                  {activeCount}
-                </span>
-              </button>
-            </nav>
+            <WorkspaceSectionSwitcher
+              activeSection="projects"
+              taskCount={taskCount}
+              projectCount={activeCount}
+              onSelect={onSelectSection}
+            />
           ) : (
             <div className="flex items-center gap-2">
               <h2 className="text-[17px] font-semibold tracking-tight text-ink">Projects</h2>

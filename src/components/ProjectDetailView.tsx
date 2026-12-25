@@ -33,7 +33,7 @@ import {
 } from '@/components/ui/DropdownMenu';
 import type { NewTaskInput } from '@/db/repository';
 import { PRIORITY_META, SIZE_LABELS, SIZE_ORDER } from '@/lib/defaults';
-import { filterTasks, formatBucketSummary, resolveByIds, sortTasks } from '@/lib/filters';
+import { filterTasks, formatBucketSummary, getActiveProjectTasks, resolveByIds, sortTasks } from '@/lib/filters';
 import { toggleDraftId } from '@/lib/taskDraft';
 import { cn, formatDisplayDate, formatDuration, todayDateString } from '@/lib/utils';
 import type {
@@ -64,7 +64,6 @@ interface ProjectDetailViewProps {
   onDeleteProject: (project: Project) => void;
   onUncheckAll: (projectId: string) => void;
   onClearCompleted: (projectId: string) => void;
-  showBreadcrumb?: boolean;
 }
 
 export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
@@ -83,7 +82,6 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onDeleteProject,
   onUncheckAll,
   onClearCompleted,
-  showBreadcrumb = true,
 }) => {
   const [quickTitle, setQuickTitle] = useState('');
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -126,27 +124,21 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   const activeTasks = useMemo(() => scopedTasks.filter((t) => !t.completed), [scopedTasks]);
   const completedTasks = useMemo(() => scopedTasks.filter((t) => t.completed), [scopedTasks]);
 
-  const allCompletedCount = useMemo(
-    () =>
-      tasks.filter(
-        (t) =>
-          !t.deletedAt &&
-          !t.archivedAt &&
-          (t.projectId ?? null) === project.id &&
-          t.completed
-      ).length,
+  const activeProjectTasks = useMemo(
+    () => getActiveProjectTasks(project.id, tasks),
     [tasks, project.id]
   );
 
+  const allCompletedCount = useMemo(
+    () => activeProjectTasks.filter((t) => t.completed).length,
+    [activeProjectTasks]
+  );
+
   const allCounts = useMemo(() => {
-    const items = tasks.filter(
-      (t) => !t.deletedAt && !t.archivedAt && (t.projectId ?? null) === project.id
-    );
-    const done = items.filter((t) => t.completed).length;
-    const undated = items.filter((t) => !t.date).length;
-    const dated = items.length - undated;
-    return { total: items.length, done, undated, dated };
-  }, [tasks, project.id]);
+    const undated = activeProjectTasks.filter((t) => !t.date).length;
+    const dated = activeProjectTasks.length - undated;
+    return { total: activeProjectTasks.length, done: allCompletedCount, undated, dated };
+  }, [activeProjectTasks, allCompletedCount]);
 
   const progress =
     allCounts.total > 0 ? Math.round((allCounts.done / allCounts.total) * 100) : 0;
@@ -184,20 +176,18 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {showBreadcrumb && (
-        <div className="flex items-center gap-1.5 text-xs text-ink-muted">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 font-medium transition-colors hover:bg-surface-hover hover:text-ink"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Projects</span>
-          </button>
-          <span className="text-ink-subtle">/</span>
-          <span className="truncate font-semibold text-ink">{project.name}</span>
-        </div>
-      )}
+      <div className="flex items-center gap-1.5 text-xs text-ink-muted">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 font-medium transition-colors hover:bg-surface-hover hover:text-ink"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Projects</span>
+        </button>
+        <span className="text-ink-subtle">/</span>
+        <span className="truncate font-semibold text-ink">{project.name}</span>
+      </div>
 
       {/* Streamlined Quick-Add Bar */}
       <form onSubmit={handleQuickAdd} className="card-elevated rounded-xl p-3 sm:p-4">

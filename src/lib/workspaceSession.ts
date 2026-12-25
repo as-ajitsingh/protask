@@ -21,12 +21,15 @@ import {
   loadSnapshotFromPreferences,
   mirrorSnapshotToPreferences,
   pushWidgetSnapshot,
+  registerBackButtonHandler,
   subscribeWidgetActions,
+  syncStatusBarTheme,
   type WidgetActionEvent,
   type WidgetLaunchAction,
   type WidgetPendingSettings,
   type WidgetPendingToggle,
 } from '@/lib/mobile/nativeBridge';
+import { scheduleTaskReminders } from '@/lib/notifications';
 import { syncEngine } from '@/lib/sync/syncEngine';
 import type {
   AppSettings,
@@ -62,6 +65,13 @@ export interface WorkspaceSessionDeps {
   setTaskCompleted: (id: string, completed: boolean) => Promise<{ task: Task; spawned?: Task } | undefined>;
   onLocalDataChange: (listener: () => void) => () => void;
   hideSplashScreen: () => Promise<void>;
+  syncStatusBarTheme: (dark: boolean) => Promise<void>;
+  registerBackButtonHandler: (onBack: () => boolean) => Promise<() => void>;
+  scheduleTaskReminders: (
+    tasks: Task[],
+    settings: AppSettings,
+    onInAppNotify?: (title: string, body: string) => void
+  ) => Promise<void>;
   pushWidgetSnapshot: (tasks: Task[], calendars: CalendarBucket[], settings: AppSettings) => Promise<void>;
   drainPendingWidgetToggles: () => Promise<WidgetPendingToggle[]>;
   drainPendingWidgetSettings: () => Promise<WidgetPendingSettings | null>;
@@ -102,6 +112,9 @@ const defaultDeps: WorkspaceSessionDeps = {
   setTaskCompleted,
   onLocalDataChange,
   hideSplashScreen,
+  syncStatusBarTheme,
+  registerBackButtonHandler,
+  scheduleTaskReminders,
   pushWidgetSnapshot,
   drainPendingWidgetToggles,
   drainPendingWidgetSettings,
@@ -265,6 +278,22 @@ export class WorkspaceSession {
       }
       unsubWidget();
     };
+  }
+
+  async syncTheme(dark: boolean): Promise<void> {
+    await this.deps.syncStatusBarTheme(dark);
+  }
+
+  async attachBackButton(onBack: () => boolean): Promise<() => void> {
+    return this.deps.registerBackButtonHandler(onBack);
+  }
+
+  async syncReminders(
+    tasks: Task[],
+    settings: AppSettings,
+    onInAppNotify?: (title: string, body: string) => void
+  ): Promise<void> {
+    await this.deps.scheduleTaskReminders(tasks, settings, onInAppNotify);
   }
 
   async getTaskForEdit(taskId: string): Promise<Task | null> {
