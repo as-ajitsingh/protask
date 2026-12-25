@@ -63,3 +63,10 @@ pnpm cap:sync
 - **Local DB**: IndexedDB via Dexie (`src/db/database.ts`, `src/db/repository.ts`)
 - **Sync Engine**: `src/lib/sync/merge.ts` (LWW + tombstones), `driveClient.ts`, `syncEngine.ts`
 - **Future Google Calendar Sync**: Calendar and Task records already reserve optional `externalCalendarId` / `externalEventId` fields.
+
+## Deployment & Security Headers (Web / PWA)
+- Never set `VITE_GOOGLE_CLIENT_SECRET_DESKTOP` in Web/PWA CI environments (Vite also strips it automatically whenever `TAURI_ENV_PLATFORM` is unset).
+- Recommended `Content-Security-Policy` response header when self-hosting `dist/`:
+  ```text
+  default-src 'self'; script-src 'self' https://accounts.google.com; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; img-src 'self' data: https://lh3.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-src https://accounts.google.com
+  ```
