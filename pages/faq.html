@@ -304,6 +304,15 @@ Follow these exact rules and steps (see `AGENTS.md` for details):
             </details>
 
             <details class="faq-item">
+              <summary>Why does Windows SmartScreen warn about the installer?</summary>
+              <p>
+                The showcase <code class="inline-code">.exe</code> installer is unsigned, so
+                Windows Defender SmartScreen shows a warning on first launch. Click
+                <strong>More info → Run anyway</strong> to install it per-user.
+              </p>
+            </details>
+
+            <details class="faq-item">
               <summary>How do I update the Android APK without losing tasks?</summary>
               <p>
                 Showcase APKs are debug-signed by GitHub Actions runners. If a newer release uses a

@@ -866,6 +866,18 @@ h2 {
   margin-top: 14px;
 }
 
+.download-btn {
+  padding: 9px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.download-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
 .download-note {
   margin: 10px 0 0;
   font-size: 12.5px;
@@ -1067,11 +1079,11 @@ h2 {
     height: 62px;
   }
 
-  .btn-sm span {
+  .header-actions .btn-sm span {
     display: none;
   }
 
-  .btn-sm {
+  .header-actions .btn-sm {
     padding: 10px 11px;
   }
 
