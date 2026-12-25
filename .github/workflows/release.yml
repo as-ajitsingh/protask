@@ -89,7 +89,11 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          fi
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -151,7 +155,7 @@ jobs:
           body: |
             Showcase build of **Protask** running in **local-first mode** (no Google OAuth keys are bundled, so Google sign-in is hidden).
 
-            Want multi-device sync with your own Google Drive? See the [Google Drive setup guide](https://as-ajitsingh.github.io/protask/#google-drive-setup).
+            Want multi-device sync with your own Google Drive? See the [Google Drive setup guide](https://as-ajitsingh.github.io/protask/faq.html#google-drive-setup).
 
             ### Install notes
 

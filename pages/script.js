@@ -61,24 +61,26 @@
     });
   }
 
-  // Copy quick-start command button
-  const copyButtons = document.querySelectorAll('.copy-btn[data-copy]');
+  // Copy quick-start command & markdown prompt buttons
+  const copyButtons = document.querySelectorAll('.copy-btn[data-copy], .copy-btn[data-copy-target]');
   for (const btn of copyButtons) {
     btn.addEventListener('click', async () => {
-      const text = btn.getAttribute('data-copy');
+      const targetSelector = btn.getAttribute('data-copy-target');
+      const targetEl = targetSelector ? document.querySelector(targetSelector) : null;
+      const text = targetEl ? targetEl.textContent : btn.getAttribute('data-copy');
       if (!text) return;
       try {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(text.trim());
         btn.classList.add('copied');
         const originalLabel = btn.getAttribute('aria-label') || 'Copy command';
+        const originalHtml = btn.innerHTML;
         btn.setAttribute('aria-label', 'Copied to clipboard');
         btn.innerHTML =
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
         window.setTimeout(() => {
           btn.classList.remove('copied');
           btn.setAttribute('aria-label', originalLabel);
-          btn.innerHTML =
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+          btn.innerHTML = originalHtml;
         }, 1800);
       } catch {
         // Clipboard API may be unavailable on non-HTTPS contexts.

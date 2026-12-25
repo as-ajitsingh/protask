@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FAQ &amp; Google Drive Sync Setup — PROTASK</title>
+    <meta
+      name="description"
+      content="Step-by-step instructions (and a ready-to-paste coding agent prompt) to connect your own Google Drive to Protask, plus answers to common questions."
+    />
+    <meta property="og:title" content="FAQ &amp; Google Drive Sync Setup — PROTASK" />
+    <meta
+      property="og:description"
+      content="How to enable zero-backend Google Drive sync on your own Protask build, including agent instructions in Markdown."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./assets/tour-poster.jpg" />
+    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (() => {
+        try {
+          const saved = localStorage.getItem('protask-pages-theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else if (saved === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./" aria-label="Protask home">
+          <svg class="mascot" viewBox="0 0 35 33" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path
+              d="M13.5109 4.7133C13.5109 2.39664 10.8826 0.558304 7.6776 1.0933C2.9726 1.87664 0.822602 11.1033 1.01094 12.76C1.14427 13.9316 3.88594 15.63 7.10427 14.4266C9.20594 13.64 10.3709 12.01 11.0109 10.26M20.6226 4.7133C20.6226 2.39664 23.2509 0.558304 26.4559 1.0933C31.1609 1.87664 33.3109 11.1033 33.1226 12.76C32.9893 13.9316 30.2476 15.63 27.0293 14.4266C24.9276 13.64 23.9376 12.01 23.2976 10.26M10.1776 19.4266V20.26M23.5109 19.4266V20.26M4.21094 14.8383C3.74449 16.6395 3.50926 18.4927 3.51094 20.3533C3.51094 27.3066 9.48094 31.0933 16.8443 31.0933C24.2076 31.0933 30.1776 27.3066 30.1776 20.3533C30.1776 18.585 29.9076 16.6866 29.3559 14.8383M13.9509 4.70164C14.9039 4.51441 15.8731 4.4223 16.8443 4.42664C18.1443 4.42664 19.3443 4.60664 20.4459 4.93664M15.5943 23.1766H18.0943L16.8443 24.4266L15.5943 23.1766Z"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="wordmark">PROTASK</span>
+        </a>
+
+        <div class="header-actions">
+          <button
+            class="icon-btn"
+            id="theme-toggle"
+            type="button"
+            aria-label="Switch to dark mode"
+            aria-pressed="false"
+            title="Toggle light/dark theme"
+          >
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+          </button>
+
+          <a
+            class="btn btn-primary btn-sm"
+            href="https://github.com/as-ajitsingh/protask"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                fill-rule="evenodd"
+                clip-rule="evenodd"
+                d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
+              />
+            </svg>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="faq-hero">
+        <div class="container">
+          <a class="faq-back" href="./">← Back to Protask</a>
+          <h1>FAQ &amp; Google Drive Sync Setup</h1>
+          <p>
+            Showcase downloads run 100% locally with no bundled API keys. When you want full
+            multi-device sync across web, desktop, and Android, connect your own Google Drive in a
+            few minutes—either manually or with your coding agent.
+          </p>
+        </div>
+      </section>
+
+      <!-- Google Drive Sync Setup -->
+      <section class="section" id="google-drive-setup">
+        <div class="container">
+          <div class="section-heading reveal">
+            <h2>Connect to Google Drive.</h2>
+            <p>
+              Protask has zero backend and syncs directly to
+              <code class="inline-code">Protask/protask-data.json</code> in your own Drive with
+              rolling snapshots in <code class="inline-code">Protask/backups/</code>.
+            </p>
+          </div>
+
+          <div class="steps-grid steps-grid-2">
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">01 · Google Cloud Console</span>
+                <h3>Create a project &amp; enable Drive API</h3>
+                <p>
+                  Open Google Cloud Console, create a project (for example,
+                  <strong>Protask Personal</strong>), then go to
+                  <strong>APIs &amp; Services → Library</strong> and enable the
+                  <strong>Google Drive API</strong>.
+                </p>
+              </div>
+              <div class="step-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                  <path d="m9 12 2 2 4-4"></path>
+                </svg>
+                <span>Zero backend — tokens stay strictly on your devices</span>
+              </div>
+            </article>
+
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">02 · OAuth Consent Screen</span>
+                <h3>Limit access to Drive app files</h3>
+                <p>
+                  Configure the consent screen as <strong>External</strong> in
+                  <strong>Testing</strong> mode, add your Google account under
+                  <strong>Test users</strong>, and include these scopes:
+                </p>
+                <ul class="setup-list">
+                  <li><code class="inline-code">openid</code>, <code class="inline-code">email</code>, <code class="inline-code">profile</code></li>
+                  <li><code class="inline-code">https://www.googleapis.com/auth/drive.file</code> (only files Protask creates)</li>
+                </ul>
+              </div>
+              <div class="step-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+                <span>Protask cannot read any other files in your Drive</span>
+              </div>
+            </article>
+
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">03 · OAuth Client IDs &amp; .env</span>
+                <h3>Add credentials for your platforms</h3>
+                <p>
+                  Copy <code class="inline-code">.env.example</code> to
+                  <code class="inline-code">.env</code> and fill in the client IDs for each
+                  platform you build:
+                </p>
+                <ul class="setup-list">
+                  <li><strong>Web / PWA:</strong> Web application client (<code class="inline-code">VITE_GOOGLE_CLIENT_ID_WEB</code>) with origin <code class="inline-code">http://localhost:5173</code></li>
+                  <li><strong>Desktop (Tauri):</strong> Desktop app client (<code class="inline-code">VITE_GOOGLE_CLIENT_ID_DESKTOP</code>, optional <code class="inline-code">VITE_GOOGLE_CLIENT_SECRET_DESKTOP</code> if Google requires it)</li>
+                  <li><strong>Android (Capacitor):</strong> Android client (<code class="inline-code">VITE_GOOGLE_CLIENT_ID_ANDROID</code>) for package <code class="inline-code">com.protask.app</code> + SHA-1</li>
+                </ul>
+              </div>
+              <div class="code-box">
+                <pre><code>cp .env.example .env
+<span class="cmd-muted"># Paste your VITE_GOOGLE_CLIENT_ID_* values (never commit .env)</span></code></pre>
+                <button
+                  class="copy-btn"
+                  type="button"
+                  aria-label="Copy env file command"
+                  data-copy="cp .env.example .env"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </article>
+
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">04 · Rebuild &amp; Connect</span>
+                <h3>Restart to unlock Google Drive sync</h3>
+                <p>
+                  Because Vite inlines <code class="inline-code">VITE_*</code> variables at build
+                  time, restart or rebuild after editing <code class="inline-code">.env</code>.
+                  <strong>Continue with Google</strong> and the sync controls appear automatically
+                  once a Client ID is set.
+                </p>
+              </div>
+              <div class="code-box">
+                <pre><code>pnpm dev                    <span class="cmd-muted"># Web / PWA</span>
+pnpm tauri:build            <span class="cmd-muted"># Desktop installer</span>
+pnpm build &amp;&amp; pnpm cap:sync <span class="cmd-muted"># Android assets</span></code></pre>
+                <button
+                  class="copy-btn"
+                  type="button"
+                  aria-label="Copy rebuild commands"
+                  data-copy="pnpm build && pnpm cap:sync"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Ready-to-paste Markdown prompt for coding agents -->
+          <div class="prompt-card reveal" id="agent-instructions">
+            <div class="prompt-card-header">
+              <div>
+                <h3>Instructions for your coding agent (Markdown)</h3>
+                <p>
+                  Paste this into Claude Code, Cursor, Codex, or Antigravity inside your cloned
+                  Protask repo to have it walk you through setup and verify everything.
+                </p>
+              </div>
+              <button
+                class="copy-btn prompt-copy-btn"
+                type="button"
+                aria-label="Copy agent instructions Markdown"
+                data-copy-target="#agent-prompt-md"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>Copy Markdown</span>
+              </button>
+            </div>
+            <pre class="prompt-pre" id="agent-prompt-md"><code>## Task: Configure Google Drive Sync for Protask
+
+Help me connect my own Google account to this zero-backend Protask repository so it syncs to `Protask/protask-data.json` (with rolling backups in `Protask/backups/`).
+
+Follow these exact rules and steps (see `AGENTS.md` for details):
+
+1. **Check `.env` without exposing secrets:**
+   - Ensure `.env` exists (copy from `.env.example` if missing) and is gitignored.
+   - Never print, echo, log, or commit the contents of `.env`.
+
+2. **Guide me through Google Cloud Console setup:**
+   - Create or select a project and enable **Google Drive API**.
+   - Configure the **OAuth consent screen** (External, Testing mode).
+   - Add scopes: `openid`, `email`, `profile`, and `https://www.googleapis.com/auth/drive.file`.
+   - Add my Google email under **Test users** (required while unpublished).
+
+3. **Create OAuth 2.0 Client IDs for the platform(s) I want:**
+   - **Web / PWA (`VITE_GOOGLE_CLIENT_ID_WEB`):** Web application client with Authorized JavaScript origin `http://localhost:5173` (plus my production HTTPS origin, if any).
+   - **Desktop / Tauri (`VITE_GOOGLE_CLIENT_ID_DESKTOP`, optional `VITE_GOOGLE_CLIENT_SECRET_DESKTOP`):** Desktop app client (uses PKCE loopback `http://127.0.0.1` via `google_oauth_loopback` in `src-tauri/src/lib.rs`). Set the secret only if Google's token endpoint requires it.
+   - **Android / Capacitor (`VITE_GOOGLE_CLIENT_ID_ANDROID`):** Android client for package `com.protask.app` + my debug/release SHA-1. (`android/app/build.gradle` reads this from root `.env` at Gradle build time to configure the deep-link scheme.)
+   - **iOS / Capacitor (`VITE_GOOGLE_CLIENT_ID_IOS`):** iOS client for bundle ID `com.protask.app`.
+
+4. **Rebuild and verify:**
+   - Remind me that Vite inlines `VITE_*` variables at build/dev startup, so restart `pnpm dev` / `pnpm tauri:dev`, or run `pnpm build &amp;&amp; pnpm cap:sync` after updating `.env`.
+   - Never set `VITE_GOOGLE_CLIENT_SECRET_DESKTOP` in Web/PWA builds.
+   - Verify no secrets were staged with `git status` and run `pnpm check` if any code changes were made.</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Common Questions -->
+      <section class="section" id="faq">
+        <div class="container">
+          <div class="section-heading reveal">
+            <h2>Frequently asked questions.</h2>
+            <p>Quick answers about the showcase downloads, privacy, and updates.</p>
+          </div>
+
+          <div class="faq-list reveal">
+            <details class="faq-item" open>
+              <summary>Why don’t the prebuilt DMG and APK show Google sign-in?</summary>
+              <p>
+                Because Protask has zero backend, Google Drive sync requires OAuth Client IDs tied
+                to a Google Cloud project. Showcase releases intentionally omit those keys so you
+                can try the full app offline immediately without trusting a shared third-party
+                project. To enable Drive sync, build your own copy using the steps above.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary>Why does macOS say Protask can’t be opened?</summary>
+              <p>
+                The showcase DMG is unsigned and unnotarized, so macOS Gatekeeper flags the first
+                launch. Right-click <strong>Protask.app → Open</strong>, or run
+                <code class="inline-code">xattr -cr /Applications/Protask.app</code> in Terminal.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary>How do I update the Android APK without losing tasks?</summary>
+              <p>
+                Showcase APKs are debug-signed by GitHub Actions runners. If a newer release uses a
+                different debug key, Android may ask you to uninstall the old version first. Export
+                a backup anytime from <strong>Settings → Data → Export JSON</strong>, then import it
+                after installing the update.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary>Can Protask read my other Google Drive files?</summary>
+              <p>
+                No. Protask only requests Google’s non-sensitive
+                <code class="inline-code">drive.file</code> scope, which limits access strictly to
+                the files and folder that Protask itself creates.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <svg class="mascot" viewBox="0 0 35 33" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path
+              d="M13.5109 4.7133C13.5109 2.39664 10.8826 0.558304 7.6776 1.0933C2.9726 1.87664 0.822602 11.1033 1.01094 12.76C1.14427 13.9316 3.88594 15.63 7.10427 14.4266C9.20594 13.64 10.3709 12.01 11.0109 10.26M20.6226 4.7133C20.6226 2.39664 23.2509 0.558304 26.4559 1.0933C31.1609 1.87664 33.3109 11.1033 33.1226 12.76C32.9893 13.9316 30.2476 15.63 27.0293 14.4266C24.9276 13.64 23.9376 12.01 23.2976 10.26M10.1776 19.4266V20.26M23.5109 19.4266V20.26M4.21094 14.8383C3.74449 16.6395 3.50926 18.4927 3.51094 20.3533C3.51094 27.3066 9.48094 31.0933 16.8443 31.0933C24.2076 31.0933 30.1776 27.3066 30.1776 20.3533C30.1776 18.585 29.9076 16.6866 29.3559 14.8383M13.9509 4.70164C14.9039 4.51441 15.8731 4.4223 16.8443 4.42664C18.1443 4.42664 19.3443 4.60664 20.4459 4.93664M15.5943 23.1766H18.0943L16.8443 24.4266L15.5943 23.1766Z"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="wordmark">PROTASK ©2026</span>
+          <span aria-hidden="true">·</span>
+          <span>Open source, offline-first, and easy to customize.</span>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
