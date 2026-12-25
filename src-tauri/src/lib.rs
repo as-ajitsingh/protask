@@ -122,6 +122,19 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (x, y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn html_response(title: &str, message: &str, is_error: bool) -> String {
     let status = if is_error {
         "400 Bad Request"
@@ -142,13 +155,20 @@ fn html_response(title: &str, message: &str, is_error: bool) -> String {
         </head><body><div class=\"card\"><h1>{safe_title}</h1><p>{safe_message}</p></div></body></html>"
     );
     format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {status}\r\n\
+        Content-Type: text/html; charset=utf-8\r\n\
+        Content-Length: {}\r\n\
+        X-Content-Type-Options: nosniff\r\n\
+        Cache-Control: no-store\r\n\
+        Referrer-Policy: no-referrer\r\n\
+        Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n\
+        Connection: close\r\n\r\n{}",
         body.len(),
         body
     )
 }
 
-/// Validates loopback query params in canonical order matching TS: error -> state -> code.
+/// Validates loopback query params in canonical order: error -> state -> code.
 fn validate_callback_params(
     params: &HashMap<String, String>,
     expected_state: &str,
@@ -162,7 +182,7 @@ fn validate_callback_params(
     }
 
     let returned_state = params.get("state").map(String::as_str).unwrap_or("");
-    if returned_state != expected_state {
+    if !constant_time_eq(returned_state, expected_state) {
         return Err((
             "SECURITY CHECK FAILED".to_string(),
             "OAuth state mismatch. Please retry signing in from Protask.".to_string(),
@@ -176,6 +196,13 @@ fn validate_callback_params(
             "No authorization code was returned. Please try again in Protask.".to_string(),
         )),
     }
+}
+
+fn is_callback_state_match(params: &HashMap<String, String>, expected_state: &str) -> bool {
+    params
+        .get("state")
+        .map(|s| constant_time_eq(s, expected_state))
+        .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -230,15 +257,39 @@ async fn google_oauth_loopback(
                     };
                     let req = String::from_utf8_lossy(&buf[..n]);
                     let first_line = req.lines().next().unwrap_or("");
-                    let target = first_line.split_whitespace().nth(1).unwrap_or("/");
+                    let mut parts = first_line.split_whitespace();
+                    let method = parts.next().unwrap_or("");
+                    let target = parts.next().unwrap_or("/");
+                    let path = target.split_once('?').map(|(p, _)| p).unwrap_or(target);
 
-                    if target.starts_with("/favicon") {
+                    if method != "GET" {
+                        let _ = stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n");
+                        let _ = stream.flush();
+                        continue;
+                    }
+                    if path.starts_with("/favicon") {
                         let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+                        let _ = stream.flush();
+                        continue;
+                    }
+                    if path != "/" {
+                        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
                         let _ = stream.flush();
                         continue;
                     }
 
                     let params = parse_query_params(target);
+                    if !is_callback_state_match(&params, &state) {
+                        let resp = html_response(
+                            "INVALID REQUEST",
+                            "Ignoring unexpected request. Please finish signing in from your browser.",
+                            true,
+                        );
+                        let _ = stream.write_all(resp.as_bytes());
+                        let _ = stream.flush();
+                        continue;
+                    }
+
                     match validate_callback_params(&params, &state) {
                         Ok(code) => {
                             let resp = html_response(
@@ -307,8 +358,22 @@ mod tests {
     fn escapes_html_in_responses() {
         let resp = html_response("ERR", "<script>alert(1)</script>", true);
         assert!(resp.starts_with("HTTP/1.1 400 Bad Request"));
+        assert!(resp.contains("X-Content-Type-Options: nosniff"));
+        assert!(resp.contains("Cache-Control: no-store"));
+        assert!(resp.contains("Referrer-Policy: no-referrer"));
+        assert!(resp.contains("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'"));
         assert!(!resp.contains("<script>"));
         assert!(resp.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    }
+
+    #[test]
+    fn constant_time_state_match_handles_mismatch() {
+        let mut params = HashMap::new();
+        assert!(!is_callback_state_match(&params, "expected"));
+        params.insert("state".to_string(), "wrong".to_string());
+        assert!(!is_callback_state_match(&params, "expected"));
+        params.insert("state".to_string(), "expected".to_string());
+        assert!(is_callback_state_match(&params, "expected"));
     }
 
     #[test]

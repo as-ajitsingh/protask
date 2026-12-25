@@ -156,6 +156,15 @@ export async function buildNativeAuthUrl(
   };
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 /**
  * Single canonical OAuth callback validator shared across native platforms.
  * Order: error -> state mismatch -> missing code.
@@ -172,7 +181,7 @@ export function validateOAuthCallbackUrl(url: string, expectedState: string): st
     throw new Error(parsed.searchParams.get('error_description') || err);
   }
   const returnedState = parsed.searchParams.get('state') ?? '';
-  if (returnedState !== expectedState) {
+  if (!constantTimeEqual(returnedState, expectedState)) {
     throw new Error('OAuth state mismatch. Please retry signing in.');
   }
   const authCode = parsed.searchParams.get('code');
