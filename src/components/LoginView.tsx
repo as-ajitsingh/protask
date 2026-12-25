@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { HardDrive, Loader2 } from 'lucide-react';
 import { BearMascot } from '@/components/BearMascot';
 import { Button } from '@/components/ui/Button';
-import { isGoogleOAuthConfigured } from '@/lib/auth/googleAuth';
+import { getGoogleClientIdEnvHint, isGoogleOAuthConfigured } from '@/lib/auth/googleAuth';
 
 interface LoginViewProps {
   onGoogleLogin: () => Promise<void>;
@@ -98,7 +98,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGoogleLogin, onLocalCont
           <p className="mt-4 text-[11px] leading-relaxed text-ink-subtle">
             Zero-backend Google Drive sync activates once{' '}
             <code className="rounded bg-surface-muted px-1 py-0.5 font-mono text-[10px] text-ink-muted">
-              VITE_GOOGLE_CLIENT_ID_WEB
+              {getGoogleClientIdEnvHint()}
             </code>{' '}
             is added to <code className="rounded bg-surface-muted px-1 py-0.5 font-mono text-[10px] text-ink-muted">.env</code>.
             Local mode works offline right away.

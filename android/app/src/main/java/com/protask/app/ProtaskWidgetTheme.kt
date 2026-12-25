@@ -79,6 +79,9 @@ internal object ProtaskWidgetTheme {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return 1f
         return try {
             val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+            // Samsung One UI launcher reports downscaled widget ratio via "hsResizeRatio";
+            // other launchers omit this key and stay at 1f.
+            if (!options.containsKey("hsResizeRatio")) return 1f
             val ratio = options.getFloat("hsResizeRatio", 1f)
             if (ratio in 0.55f..0.98f) (1f / ratio).coerceIn(1f, 1.6f) else 1f
         } catch (_: Exception) {

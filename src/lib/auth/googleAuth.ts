@@ -65,6 +65,18 @@ export function getGoogleClientId(): string {
   return import.meta.env.VITE_GOOGLE_CLIENT_ID_WEB || '';
 }
 
+export function getGoogleClientIdEnvHint(): string {
+  const platform = detectPlatform();
+  if (platform === 'tauri') return 'VITE_GOOGLE_CLIENT_ID_DESKTOP';
+  if (platform === 'capacitor') {
+    const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
+    const os = cap?.getPlatform?.();
+    if (os === 'ios') return 'VITE_GOOGLE_CLIENT_ID_IOS';
+    return 'VITE_GOOGLE_CLIENT_ID_ANDROID';
+  }
+  return 'VITE_GOOGLE_CLIENT_ID_WEB';
+}
+
 export function isGoogleOAuthConfigured(): boolean {
   return Boolean(getGoogleClientId().trim());
 }
@@ -471,12 +483,13 @@ export async function signInWithGoogle(promptMode: GooglePromptMode = 'select_ac
   const clientId = getGoogleClientId();
   if (!clientId) {
     throw new Error(
-      'Google OAuth Client ID is not configured yet. Add VITE_GOOGLE_CLIENT_ID_ANDROID (or WEB/DESKTOP) to your .env file.'
+      `Google OAuth Client ID is not configured yet. Add ${getGoogleClientIdEnvHint()} to your .env file.`
     );
   }
 
   const platform = detectPlatform();
   if (platform === 'tauri') {
+    // Placeholder; the Rust loopback listener binds an ephemeral port and builds the final auth URL.
     return signInWithPkceTransport(clientId, 'http://127.0.0.1', tauriTransport, 'consent');
   }
   if (platform === 'capacitor') {

@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 class ProtaskWidgetClickReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ProtaskWidgetProvider.ACTION_WIDGET_ITEM_CLICK) return
+        if (intent.action != ProtaskWidgetProvider.itemClickAction(context)) return
         val itemAction = intent.getStringExtra(ProtaskWidgetProvider.EXTRA_ITEM_ACTION) ?: return
         val taskId = intent.getStringExtra(ProtaskWidgetProvider.EXTRA_TASK_ID) ?: return
 

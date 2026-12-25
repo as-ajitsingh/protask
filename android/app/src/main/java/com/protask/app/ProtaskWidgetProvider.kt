@@ -43,7 +43,10 @@ class ProtaskWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_WIDGET_ITEM_CLICK = "com.protask.app.ACTION_WIDGET_ITEM_CLICK"
+        private const val ACTION_WIDGET_ITEM_CLICK_SUFFIX = ".ACTION_WIDGET_ITEM_CLICK"
+        fun itemClickAction(context: Context): String =
+            "${context.packageName}$ACTION_WIDGET_ITEM_CLICK_SUFFIX"
+
         const val EXTRA_ITEM_ACTION = "extra_item_action"
         const val EXTRA_TASK_ID = "extra_task_id"
         const val ITEM_ACTION_TOGGLE = "toggle"
@@ -150,7 +153,7 @@ class ProtaskWidgetProvider : AppWidgetProvider() {
             views.setEmptyView(R.id.widget_list, R.id.widget_empty)
 
             val itemClickIntent = Intent(context, ProtaskWidgetClickReceiver::class.java).apply {
-                action = ACTION_WIDGET_ITEM_CLICK
+                action = itemClickAction(context)
             }
             val itemClickPending = PendingIntent.getBroadcast(
                 context,

@@ -1,6 +1,8 @@
 import type { AppSettings, CalendarBucket, ShortcutAction, ShortcutMap, Tag, Task, TaskSize } from '@/types/domain';
 import { nowIso, todayDateString } from '@/lib/utils';
 
+export const REPO_URL = 'https://github.com/as-ajitsingh/protask';
+
 export const SIZE_ORDER: TaskSize[] = ['S', 'M', 'L', 'XL'];
 
 export const SIZE_LABELS: Record<TaskSize, string> = {

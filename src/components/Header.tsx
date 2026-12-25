@@ -21,6 +21,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
+import { REPO_URL } from '@/lib/defaults';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
 import { formatShortcutLabel } from '@/lib/utils';
 import type { AppSettings, SyncState, UserProfile } from '@/types/domain';
@@ -204,7 +205,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               <DropdownMenuItem asChild>
                 <a
-                  href="https://github.com"
+                  href={REPO_URL}
                   target="_blank"
                   rel="noreferrer"
                   className="flex w-full items-center gap-2"
