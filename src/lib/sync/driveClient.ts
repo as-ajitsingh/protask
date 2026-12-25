@@ -1,3 +1,4 @@
+import { validateSnapshot } from '@/lib/snapshotIo';
 import type { DriveBackupItem, DriveSnapshot } from '@/types/domain';
 
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
@@ -121,9 +122,10 @@ export async function findDataFile(token: string, folderId: string): Promise<{
 }
 
 export async function downloadSnapshot(token: string, fileId: string): Promise<DriveSnapshot> {
-  const res = await driveFetch(token, `${DRIVE_API}/files/${fileId}?alt=media`);
+  const res = await driveFetch(token, `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`);
   if (!res.ok) throw new Error(`Drive download failed (${res.status})`);
-  return (await res.json()) as DriveSnapshot;
+  const raw: unknown = await res.json();
+  return validateSnapshot(raw);
 }
 
 function buildMultipartBody(metadata: Record<string, unknown>, jsonContent: string): {

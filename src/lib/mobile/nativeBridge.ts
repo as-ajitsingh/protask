@@ -10,6 +10,7 @@ import {
   sortTasks,
 } from '@/lib/filters';
 import { detectPlatform } from '@/lib/platform';
+import { parseSnapshotJson } from '@/lib/snapshotIo';
 import { formatDisplayDate, formatDisplayTime, todayDateString } from '@/lib/utils';
 import type {
   AppSettings,
@@ -121,9 +122,7 @@ export async function loadSnapshotFromPreferences(): Promise<DriveSnapshot | nul
     const { Preferences } = await import('@capacitor/preferences');
     const { value } = await Preferences.get({ key: PREFS_BACKUP_KEY });
     if (!value) return null;
-    const parsed = JSON.parse(value) as DriveSnapshot;
-    if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.calendars)) return null;
-    return parsed;
+    return parseSnapshotJson(value);
   } catch {
     return null;
   }
