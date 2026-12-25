@@ -2,6 +2,8 @@ import type { AppSettings, CalendarBucket, ShortcutAction, ShortcutMap, Tag, Tas
 import { nowIso, todayDateString } from '@/lib/utils';
 
 export const REPO_URL = 'https://github.com/as-ajitsingh/protask';
+export const WEBSITE_URL = 'https://as-ajitsingh.github.io/protask';
+export const GOOGLE_DRIVE_SETUP_URL = `${WEBSITE_URL}/#google-drive-setup`;
 
 export const SIZE_ORDER: TaskSize[] = ['S', 'M', 'L', 'XL'];
 

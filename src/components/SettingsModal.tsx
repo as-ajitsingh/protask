@@ -4,6 +4,7 @@ import {
   Bell,
   Cloud,
   Download,
+  HardDrive,
   History,
   Keyboard,
   Palette,
@@ -17,6 +18,7 @@ import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Controls';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
+import { isGoogleOAuthConfigured } from '@/lib/auth/googleAuth';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, SIZE_LABELS, SIZE_ORDER } from '@/lib/defaults';
 import { requestNotificationPermission } from '@/lib/notifications';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
@@ -129,7 +131,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToast,
 }) => {
   const showShortcuts = supportsKeyboardShortcuts();
-  const visibleTabs = showShortcuts ? TABS : TABS.filter((t) => t.key !== 'shortcuts');
+  const showGoogleSync = isGoogleOAuthConfigured() || user.mode === 'google';
+  const baseTabs = showGoogleSync
+    ? TABS
+    : TABS.map((t) =>
+        t.key === 'sync' ? { ...t, label: 'Data', shortLabel: 'Data', icon: HardDrive } : t
+      );
+  const visibleTabs = showShortcuts ? baseTabs : baseTabs.filter((t) => t.key !== 'shortcuts');
   const [tab, setTab] = useState<TabKey>('appearance');
   const [backups, setBackups] = useState<DriveBackupItem[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(false);
@@ -480,51 +488,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {tab === 'sync' && (
               <div className="space-y-6">
-                <section className="rounded-xl border border-line bg-surface-muted/40 p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-ink">Google Drive Sync</h3>
-                      <p className="text-xs text-ink-muted">
-                        {user.mode === 'google'
-                          ? `Connected as ${user.email} · Folder: Protask/protask-data.json`
-                          : 'Running in offline Local-First mode (zero backend)'}
-                      </p>
+                {showGoogleSync ? (
+                  <section className="rounded-xl border border-line bg-surface-muted/40 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-ink">Google Drive Sync</h3>
+                        <p className="text-xs text-ink-muted">
+                          {user.mode === 'google'
+                            ? `Connected as ${user.email} · Folder: Protask/protask-data.json`
+                            : 'Running in offline Local-First mode (zero backend)'}
+                        </p>
+                      </div>
+                      {user.mode === 'google' ? (
+                        <Button size="sm" variant="secondary" onClick={onSyncNow} disabled={syncState.status === 'syncing'}>
+                          <RefreshCw className={cn('h-3.5 w-3.5', syncState.status === 'syncing' && 'animate-spin')} />
+                          Sync Now
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          onClick={async () => {
+                            try {
+                              await onConnectGoogle();
+                            } catch (err) {
+                              onToast('Google sign-in failed', {
+                                description: err instanceof Error ? err.message : undefined,
+                                variant: 'error',
+                              });
+                            }
+                          }}
+                        >
+                          Connect Google
+                        </Button>
+                      )}
                     </div>
-                    {user.mode === 'google' ? (
-                      <Button size="sm" variant="secondary" onClick={onSyncNow} disabled={syncState.status === 'syncing'}>
-                        <RefreshCw className={cn('h-3.5 w-3.5', syncState.status === 'syncing' && 'animate-spin')} />
-                        Sync Now
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            await onConnectGoogle();
-                          } catch (err) {
-                            onToast('Google sign-in failed', {
-                              description: err instanceof Error ? err.message : undefined,
-                              variant: 'error',
-                            });
-                          }
-                        }}
-                      >
-                        Connect Google
-                      </Button>
-                    )}
-                  </div>
 
-                  {syncState.lastSyncedAt && (
-                    <p className="text-[11px] text-ink-subtle">
-                      Last synced: {new Date(syncState.lastSyncedAt).toLocaleString()}
+                    {syncState.lastSyncedAt && (
+                      <p className="text-[11px] text-ink-subtle">
+                        Last synced: {new Date(syncState.lastSyncedAt).toLocaleString()}
+                      </p>
+                    )}
+                    {syncState.error && (
+                      <p className="rounded-lg border border-danger/25 bg-danger/5 px-3 py-1.5 text-xs text-danger">
+                        {syncState.error}
+                      </p>
+                    )}
+                  </section>
+                ) : (
+                  <section className="rounded-xl border border-line bg-surface-muted/40 p-4 space-y-1">
+                    <h3 className="text-sm font-semibold text-ink">Local-first storage</h3>
+                    <p className="text-xs text-ink-muted">
+                      Your tasks, calendars, tags, and projects are stored offline on this device. Use Export &amp; Import below to back up or move your data.
                     </p>
-                  )}
-                  {syncState.error && (
-                    <p className="rounded-lg border border-danger/25 bg-danger/5 px-3 py-1.5 text-xs text-danger">
-                      {syncState.error}
-                    </p>
-                  )}
-                </section>
+                  </section>
+                )}
 
                 {user.mode === 'google' && (
                   <section className="space-y-2">
@@ -593,7 +610,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ) : (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-danger/30 bg-danger/5 p-3">
                       <p className="w-full text-xs text-ink">
-                        Clear all local tasks on this device? (Remote Drive data stays safe until next sync.)
+                        {showGoogleSync
+                          ? 'Clear all local tasks on this device? (Remote Drive data stays safe until next sync.)'
+                          : 'Clear all local tasks on this device?'}
                       </p>
                       <Button
                         size="sm"

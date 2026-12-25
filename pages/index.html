@@ -58,6 +58,7 @@
           <a href="#highlights">Highlights</a>
           <a href="#devices">Devices</a>
           <a href="#quick-start">Quick Start</a>
+          <a href="#google-drive-setup">Drive Sync</a>
         </nav>
 
         <div class="header-actions">
@@ -410,7 +411,7 @@
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
                   <path d="m9 12 2 2 4-4"></path>
                 </svg>
-                <span>Uses only Google’s private <code class="inline-code">drive.file</code> permission</span>
+                <span>Uses only Google’s private <code class="inline-code">drive.file</code> permission · <a class="text-link" href="#google-drive-setup">Full setup guide</a></span>
               </div>
             </article>
 
@@ -457,6 +458,126 @@
           </div>
         </div>
       </section>
+
+      <!-- Google Drive Sync Setup -->
+      <section class="section" id="google-drive-setup">
+        <div class="container">
+          <div class="section-heading reveal">
+            <h2>Enable Google Drive sync on your own build.</h2>
+            <p>
+              Prebuilt showcase downloads run completely locally with no bundled keys. To sync
+              tasks across web, desktop, and Android using your own Google Drive, build Protask
+              with your own free Google OAuth Client IDs.
+            </p>
+          </div>
+
+          <div class="steps-grid steps-grid-2">
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">01 · Google Cloud Console</span>
+                <h3>Create a project &amp; enable Drive API</h3>
+                <p>
+                  Open Google Cloud Console, create a project (for example,
+                  <strong>Protask Personal</strong>), then go to
+                  <strong>APIs &amp; Services → Library</strong> and enable the
+                  <strong>Google Drive API</strong>.
+                </p>
+              </div>
+              <div class="step-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                  <path d="m9 12 2 2 4-4"></path>
+                </svg>
+                <span>Zero backend — tokens stay strictly on your devices</span>
+              </div>
+            </article>
+
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">02 · OAuth Consent Screen</span>
+                <h3>Limit access to Drive app files</h3>
+                <p>
+                  Configure the consent screen as <strong>External</strong> in
+                  <strong>Testing</strong> mode, add your Google account under
+                  <strong>Test users</strong>, and include these scopes:
+                </p>
+                <ul class="setup-list">
+                  <li><code class="inline-code">openid</code>, <code class="inline-code">email</code>, <code class="inline-code">profile</code></li>
+                  <li><code class="inline-code">https://www.googleapis.com/auth/drive.file</code> (only files Protask creates)</li>
+                </ul>
+              </div>
+              <div class="step-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+                <span>Protask cannot read any other files in your Drive</span>
+              </div>
+            </article>
+
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">03 · OAuth Client IDs &amp; .env</span>
+                <h3>Add credentials for your platforms</h3>
+                <p>
+                  Copy <code class="inline-code">.env.example</code> to
+                  <code class="inline-code">.env</code> and fill in the client IDs for each
+                  platform you build:
+                </p>
+                <ul class="setup-list">
+                  <li><strong>Web / PWA:</strong> Web application client (<code class="inline-code">VITE_GOOGLE_CLIENT_ID_WEB</code>) with origin <code class="inline-code">http://localhost:5173</code></li>
+                  <li><strong>Desktop (Tauri):</strong> Desktop app client (<code class="inline-code">VITE_GOOGLE_CLIENT_ID_DESKTOP</code>, optional secret if Google requires it)</li>
+                  <li><strong>Android (Capacitor):</strong> Android client (<code class="inline-code">VITE_GOOGLE_CLIENT_ID_ANDROID</code>) for package <code class="inline-code">com.protask.app</code> + SHA-1</li>
+                </ul>
+              </div>
+              <div class="code-box">
+                <pre><code>cp .env.example .env
+<span class="cmd-muted"># Paste your VITE_GOOGLE_CLIENT_ID_* values (never commit .env)</span></code></pre>
+                <button
+                  class="copy-btn"
+                  type="button"
+                  aria-label="Copy env file command"
+                  data-copy="cp .env.example .env"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </article>
+
+            <article class="step-card reveal">
+              <div>
+                <span class="step-label">04 · Rebuild &amp; Connect</span>
+                <h3>Restart to unlock Google Drive sync</h3>
+                <p>
+                  Because Vite inlines <code class="inline-code">VITE_*</code> variables at build
+                  time, restart or rebuild after editing <code class="inline-code">.env</code>.
+                  The <strong>Continue with Google</strong> button and sync controls appear
+                  automatically once a Client ID is present.
+                </p>
+              </div>
+              <div class="code-box">
+                <pre><code>pnpm dev                <span class="cmd-muted"># Web / PWA</span>
+pnpm tauri:build        <span class="cmd-muted"># Desktop installer</span>
+pnpm build &amp;&amp; pnpm cap:sync <span class="cmd-muted"># Android assets</span></code></pre>
+                <button
+                  class="copy-btn"
+                  type="button"
+                  aria-label="Copy rebuild commands"
+                  data-copy="pnpm build && pnpm cap:sync"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="site-footer">
@@ -480,6 +601,7 @@
           <a href="#highlights">Highlights</a>
           <a href="#devices">Devices</a>
           <a href="#quick-start">Quick Start</a>
+          <a href="#google-drive-setup">Drive Sync</a>
           <a href="https://github.com/as-ajitsingh/protask" target="_blank" rel="noopener noreferrer">GitHub</a>
         </nav>
       </div>

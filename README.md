@@ -13,6 +13,14 @@ A smart, lighthearted cross-platform task manager built with **React + TypeScrip
   - Desktop installers via **Tauri v2** (macOS `.dmg`, Windows `.msi`/`.exe`, Linux `.AppImage`/`.deb`)
   - Mobile apps via **Capacitor 7** (Android `.apk`/`.aab`, iOS Xcode project)
 
+## Download (Showcase Builds)
+Prebuilt **macOS Universal `.dmg`** and **Android `.apk`** showcase builds are published on [GitHub Releases](https://github.com/as-ajitsingh/protask/releases) via `.github/workflows/release.yml` when a `v*` tag is pushed.
+
+- Showcase builds run in **local-first mode** with no bundled Google OAuth keys (Google sign-in is hidden automatically).
+- Want multi-device Google Drive sync? Follow the [Google Drive setup guide](https://as-ajitsingh.github.io/protask/#google-drive-setup) and build with your own `.env`.
+- **macOS (unsigned DMG)**: Right-click **Protask.app → Open**, or run `xattr -cr /Applications/Protask.app`.
+- **Android (debug APK)**: Allow **Install unknown apps** when prompted.
+
 ## Quick Start (Web / PWA)
 ```bash
 pnpm install

@@ -4,6 +4,7 @@ import { Plus, Star, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
+import { isGoogleOAuthConfigured } from '@/lib/auth/googleAuth';
 import { PALETTE_COLORS } from '@/lib/defaults';
 import { cn } from '@/lib/utils';
 import type { AppSettings, CalendarBucket, Tag } from '@/types/domain';
@@ -79,6 +80,7 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
   const [tab, setTab] = useState<'calendars' | 'tags'>('calendars');
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(PALETTE_COLORS[0]);
+  const googleConfigured = isGoogleOAuthConfigured();
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,7 +100,9 @@ export const ManageCalendarsModal: React.FC<ManageCalendarsModalProps> = ({
         <DialogHeader>
           <DialogTitle>Manage Calendars &amp; Tags</DialogTitle>
           <DialogDescription>
-            Color-coded Protask buckets stored in your Google Drive. Optional Google Calendar sync is planned for v2.
+            {googleConfigured
+              ? 'Color-coded Protask buckets stored in your Google Drive. Optional Google Calendar sync is planned for v2.'
+              : 'Color-coded Protask buckets stored locally on this device.'}
           </DialogDescription>
         </DialogHeader>
 

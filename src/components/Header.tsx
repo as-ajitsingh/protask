@@ -22,6 +22,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
+import { isGoogleOAuthConfigured } from '@/lib/auth/googleAuth';
 import { REPO_URL } from '@/lib/defaults';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
 import { formatShortcutLabel } from '@/lib/utils';
@@ -52,8 +53,18 @@ export const Header: React.FC<HeaderProps> = ({
   onLogout,
   onResetHome,
 }) => {
+  const googleConfigured = isGoogleOAuthConfigured();
+
   const renderSyncBadge = () => {
     if (user.mode === 'local') {
+      if (!googleConfigured) {
+        return (
+          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted sm:inline-flex">
+            <HardDrive className="h-3 w-3" />
+            <span>Local</span>
+          </span>
+        );
+      }
       return (
         <button
           type="button"
@@ -202,12 +213,12 @@ export const Header: React.FC<HeaderProps> = ({
                     <DropdownMenuShortcut>{formatShortcutLabel(settings.shortcuts.syncNow)}</DropdownMenuShortcut>
                   )}
                 </DropdownMenuItem>
-              ) : (
+              ) : googleConfigured ? (
                 <DropdownMenuItem onSelect={onConnectGoogle}>
                   <Cloud className="h-4 w-4 text-ink-muted" />
                   <span>Connect Google Drive</span>
                 </DropdownMenuItem>
-              )}
+              ) : null}
 
               <DropdownMenuSeparator />
 

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { CalendarView } from '@/components/CalendarView';
 import { DeleteProjectModal } from '@/components/DeleteProjectModal';
+import { DRIVE_SYNC_BANNER_DISMISSED_KEY, DriveSyncBanner } from '@/components/DriveSyncBanner';
 import { Header } from '@/components/Header';
 import { LoginView } from '@/components/LoginView';
 import { ManageCalendarsModal } from '@/components/ManageCalendarsModal';
@@ -53,7 +54,8 @@ import {
   updateTask,
   type NewTaskInput,
 } from '@/db/repository';
-import { createDefaultSettings, PALETTE_COLORS, type ProjectTemplate } from '@/lib/defaults';
+import { isGoogleOAuthConfigured } from '@/lib/auth/googleAuth';
+import { createDefaultSettings, GOOGLE_DRIVE_SETUP_URL, PALETTE_COLORS, type ProjectTemplate } from '@/lib/defaults';
 import { filterTasks, getActiveProjectTasks, resolveTaskProject, sortTasks } from '@/lib/filters';
 import { workspaceSession } from '@/lib/workspaceSession';
 import { supportsKeyboardShortcuts } from '@/lib/platform';
@@ -117,6 +119,13 @@ const ProtaskWorkspace: React.FC = () => {
   const [calendarsOpen, setCalendarsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [driveBannerDismissed, setDriveBannerDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(DRIVE_SYNC_BANNER_DISMISSED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [slotSeed, setSlotSeed] = useState<{ date: string | null; time: string | null }>({
     date: null,
     time: null,
@@ -356,6 +365,31 @@ const ProtaskWorkspace: React.FC = () => {
     },
     [toast]
   );
+
+  const handleDismissDriveBanner = useCallback(() => {
+    setDriveBannerDismissed(true);
+    try {
+      window.localStorage.setItem(DRIVE_SYNC_BANNER_DISMISSED_KEY, 'true');
+    } catch {
+      // Ignore storage errors (e.g., private browsing restrictions)
+    }
+  }, []);
+
+  const handleAddDriveSetupTask = useCallback(async () => {
+    const defaultCalId = settings.defaultCalendarId ?? calendars[0]?.id ?? null;
+    await createTask({
+      title: 'Set up Google Drive sync for Protask',
+      description: `Follow the setup guide to connect your own Google Drive for multi-device sync: ${GOOGLE_DRIVE_SETUP_URL}`,
+      calendarIds: defaultCalId ? [defaultCalId] : [],
+      date: null,
+      priority: 'low',
+    });
+    handleDismissDriveBanner();
+    toast('Added to your tasks', {
+      description: 'You can find it anytime in All tasks.',
+      variant: 'success',
+    });
+  }, [settings.defaultCalendarId, calendars, handleDismissDriveBanner, toast]);
 
   const handleToggleComplete = useCallback(
     async (id: string) => {
@@ -651,6 +685,12 @@ const ProtaskWorkspace: React.FC = () => {
           )
         ) : (
         <>
+        {!isGoogleOAuthConfigured() && !driveBannerDismissed && (
+          <DriveSyncBanner
+            onAddTaskForLater={handleAddDriveSetupTask}
+            onDismiss={handleDismissDriveBanner}
+          />
+        )}
 
         {/* Main Tasks card */}
         <section className="card-elevated rounded-xl p-4 sm:p-5">
