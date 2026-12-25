@@ -68,6 +68,7 @@ export interface FilterOptions {
   selectedTagId: string | null;
   selectedProjectId?: string | null;
   excludeUndatedProjectTasks?: boolean;
+  liveProjectIds?: Set<string>;
   startOfWeekDay: 0 | 1;
   referenceDate?: Date;
   includeOverdue?: boolean;
@@ -86,7 +87,12 @@ export function filterTasks(tasks: Task[], options: FilterOptions): Task[] {
     if (!options.showCompleted && task.completed) return false;
     if (options.selectedProjectId) {
       if ((task.projectId ?? null) !== options.selectedProjectId) return false;
-    } else if (excludeUndatedProject && task.projectId && !task.date) {
+    } else if (
+      excludeUndatedProject &&
+      task.projectId &&
+      !task.date &&
+      (!options.liveProjectIds || options.liveProjectIds.has(task.projectId))
+    ) {
       return false;
     }
     const matchesDate =
@@ -137,10 +143,8 @@ export function sortTasks(tasks: Task[], options: SortOptions = {}): Task[] {
     if (!a.date && b.date) return 1;
     if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
     if (a.time && b.time && a.time !== b.time) return a.time.localeCompare(b.time);
-    if (prioritizeOverdue) {
-      if (a.time && !b.time) return -1;
-      if (!a.time && b.time) return 1;
-    }
+    if (a.time && !b.time) return -1;
+    if (!a.time && b.time) return 1;
     return tieBreak === 'title'
       ? a.title.localeCompare(b.title)
       : b.createdAt.localeCompare(a.createdAt);

@@ -7,6 +7,7 @@ export function getNextOccurrenceDate(baseDate: string | null, rule: RecurrenceR
 
   const interval = Math.max(1, Math.floor(rule.interval || 1));
   const start = baseDate ? parseISO(baseDate) : parseISO(todayDateString());
+  if (Number.isNaN(start.getTime())) return null;
 
   let next: Date;
   switch (rule.frequency) {
@@ -25,7 +26,7 @@ export function getNextOccurrenceDate(baseDate: string | null, rule: RecurrenceR
 
   if (rule.endDate) {
     const end = parseISO(rule.endDate);
-    if (isAfter(next, end)) return null;
+    if (!Number.isNaN(end.getTime()) && isAfter(next, end)) return null;
   }
 
   return format(next, 'yyyy-MM-dd');

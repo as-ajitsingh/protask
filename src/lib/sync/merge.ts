@@ -8,6 +8,18 @@ function parseTs(iso: string | undefined | null): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 /**
  * Per-record Last-Write-Wins (LWW) merge with tombstone support.
  * Ties prefer the remote record for deterministic convergence across devices.
@@ -39,8 +51,8 @@ export function mergeById<T extends SyncedRecord>(local: T[], remote: T[]): {
       remoteHadUpdates = true;
     } else if (remTs === locTs) {
       map.set(rem.id, rem);
-      // Only flag an update if the record actually differs (e.g. tie-break)
-      if (JSON.stringify(loc) !== JSON.stringify(rem)) {
+      // Only flag an update if the record actually differs (key-order-independent)
+      if (canonicalJson(loc) !== canonicalJson(rem)) {
         remoteHadUpdates = true;
       }
     } else {
@@ -84,7 +96,17 @@ export function mergeSettings(local: AppSettings, remote: AppSettings): {
     };
   }
   if (remTs === locTs) {
-    return { merged: local, localNeedsPush: false, remoteHadUpdates: false };
+    const merged: AppSettings = {
+      ...local,
+      ...remote,
+      sizeDurations: { ...local.sizeDurations, ...remote.sizeDurations },
+      shortcuts: { ...local.shortcuts, ...remote.shortcuts },
+    };
+    return {
+      merged,
+      localNeedsPush: false,
+      remoteHadUpdates: canonicalJson(local) !== canonicalJson(merged),
+    };
   }
   return { merged: local, localNeedsPush: true, remoteHadUpdates: false };
 }

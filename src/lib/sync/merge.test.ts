@@ -135,4 +135,21 @@ describe('mergeById (LWW + tombstones)', () => {
     expect(res.merged.projects?.map((p) => p.name)).toEqual(['Shopping']);
     expect(res.localNeedsPush).toBe(true);
   });
+
+  it('converges deterministically on equal timestamps ignoring key order', () => {
+    const a = { id: '1', title: 'Same', createdAt: '2026-12-20T10:00:00.000Z', updatedAt: '2026-12-21T10:00:00.000Z', deletedAt: null };
+    const b = { deletedAt: null, updatedAt: '2026-12-21T10:00:00.000Z', title: 'Same', createdAt: '2026-12-20T10:00:00.000Z', id: '1' };
+    const res = mergeById([a], [b]);
+    expect(res.remoteHadUpdates).toBe(false);
+
+    const sLocal = { ...createDefaultSettings(), theme: 'light' as const, updatedAt: '2026-12-21T10:00:00.000Z' };
+    const sRemote = { ...createDefaultSettings(), theme: 'dark' as const, updatedAt: '2026-12-21T10:00:00.000Z' };
+    const snapRes = mergeSnapshots(
+      { schemaVersion: 2, exportedAt: '2026-12-21T10:00:00.000Z', deviceId: 'a', tasks: [], calendars: [], tags: [], projects: [], settings: sLocal },
+      { schemaVersion: 2, exportedAt: '2026-12-21T10:00:00.000Z', deviceId: 'b', tasks: [], calendars: [], tags: [], projects: [], settings: sRemote },
+      'a'
+    );
+    expect(snapRes.merged.settings.theme).toBe('dark');
+    expect(snapRes.remoteHadUpdates).toBe(true);
+  });
 });

@@ -195,4 +195,30 @@ describe('filters and duration math', () => {
     expect(filterProjects(projects, { searchQuery: 'tokyo', showArchived: false }).map((p) => p.id)).toEqual(['p2']);
     expect(filterProjects(projects, { searchQuery: '', showArchived: true }).map((p) => p.id)).toEqual(['p3']);
   });
+
+  it('keeps undated tasks visible if their project was deleted (orphan recovery)', () => {
+    const tasks = [
+      makeTask({ id: 'live', title: 'Live project item', projectId: 'p-live', date: null }),
+      makeTask({ id: 'orphan', title: 'Orphan item', projectId: 'p-deleted', date: null }),
+    ];
+    const res = filterTasks(tasks, {
+      dateFilter: 'all',
+      searchQuery: '',
+      showCompleted: true,
+      selectedCalendarId: null,
+      selectedTagId: null,
+      liveProjectIds: new Set(['p-live']),
+      startOfWeekDay: 1,
+    });
+    expect(res.map((t) => t.id)).toEqual(['orphan']);
+  });
+
+  it('orders timed tasks before untimed tasks even when prioritizeOverdue is false', () => {
+    const tasks = [
+      makeTask({ id: 'untimed', title: 'Untimed', date: '2026-12-22', time: null, createdAt: '2026-12-20T12:00:00Z' }),
+      makeTask({ id: 'timed-late', title: '10am', date: '2026-12-22', time: '10:00', createdAt: '2026-12-20T10:00:00Z' }),
+      makeTask({ id: 'timed-early', title: '9am', date: '2026-12-22', time: '09:00', createdAt: '2026-12-20T11:00:00Z' }),
+    ];
+    expect(sortTasks(tasks).map((t) => t.id)).toEqual(['timed-early', 'timed-late', 'untimed']);
+  });
 });

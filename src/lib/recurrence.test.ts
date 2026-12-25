@@ -16,6 +16,13 @@ describe('recurrence helpers', () => {
     expect(getNextOccurrenceDate('2026-12-21', { frequency: 'weekly', interval: 1, endDate: '2026-12-25' })).toBeNull();
   });
 
+  it('returns null safely on invalid dates instead of throwing RangeError', () => {
+    expect(getNextOccurrenceDate('not-a-date', { frequency: 'daily', interval: 1, endDate: null })).toBeNull();
+    expect(getNextOccurrenceDate('2026-12-21', { frequency: 'daily', interval: 1, endDate: 'bad-end' })).toBe(
+      '2026-12-22'
+    );
+  });
+
   it('formats labels readably', () => {
     expect(formatRecurrenceLabel({ frequency: 'daily', interval: 1, endDate: null })).toBe('Daily');
     expect(formatRecurrenceLabel({ frequency: 'weekly', interval: 2, endDate: null })).toBe('Every 2 weeks');

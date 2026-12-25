@@ -222,43 +222,49 @@ export async function setTaskCompleted(
   id: string,
   completed: boolean
 ): Promise<{ task: Task; spawned?: Task } | undefined> {
-  const existing = await db.tasks.get(id);
-  if (!existing) return undefined;
-  if (existing.completed === completed) {
-    return { task: existing };
-  }
-  const ts = nowIso();
-  const updated: Task = {
-    ...existing,
-    completed,
-    completedAt: completed ? ts : null,
-    updatedAt: ts,
-  };
-  await db.tasks.put(updated);
-
-  let spawned: Task | undefined;
-  if (completed && existing.recurrence && existing.recurrence.frequency !== 'none') {
-    const nextDate = getNextOccurrenceDate(existing.date, existing.recurrence);
-    if (nextDate) {
-      spawned = {
-        ...existing,
-        id: uid(),
-        date: nextDate,
-        completed: false,
-        completedAt: null,
-        archivedAt: null,
-        subtasks: existing.subtasks.map((s) => ({ ...s, id: uid(), completed: false })),
-        externalEventId: null,
-        createdAt: ts,
-        updatedAt: ts,
-        deletedAt: null,
-      };
-      await db.tasks.put(spawned);
+  let didChange = false;
+  const result = await db.transaction('rw', db.tasks, async () => {
+    const existing = await db.tasks.get(id);
+    if (!existing) return undefined;
+    if (existing.completed === completed) {
+      return { task: existing };
     }
-  }
+    const ts = nowIso();
+    const updated: Task = {
+      ...existing,
+      completed,
+      completedAt: completed ? ts : null,
+      updatedAt: ts,
+    };
+    await db.tasks.put(updated);
+    didChange = true;
 
-  notifyLocalChange();
-  return { task: updated, spawned };
+    let spawned: Task | undefined;
+    if (completed && existing.recurrence && existing.recurrence.frequency !== 'none') {
+      const nextDate = getNextOccurrenceDate(existing.date, existing.recurrence);
+      if (nextDate) {
+        spawned = {
+          ...existing,
+          id: uid(),
+          date: nextDate,
+          completed: false,
+          completedAt: null,
+          archivedAt: null,
+          subtasks: existing.subtasks.map((s) => ({ ...s, id: uid(), completed: false })),
+          externalEventId: null,
+          createdAt: ts,
+          updatedAt: ts,
+          deletedAt: null,
+        };
+        await db.tasks.put(spawned);
+      }
+    }
+
+    return { task: updated, spawned };
+  });
+
+  if (didChange) notifyLocalChange();
+  return result;
 }
 
 export async function toggleTaskComplete(id: string): Promise<{ task: Task; spawned?: Task } | undefined> {
@@ -321,11 +327,31 @@ export async function updateCalendar(id: string, patch: Partial<CalendarBucket>)
 }
 
 export async function deleteCalendar(id: string): Promise<void> {
-  const existing = await db.calendars.get(id);
-  if (!existing) return;
-  const ts = nowIso();
-  await db.calendars.put({ ...existing, deletedAt: ts, updatedAt: ts });
-  notifyLocalChange();
+  let deleted = false;
+  await db.transaction('rw', db.calendars, db.tasks, db.meta, async () => {
+    const existing = await db.calendars.get(id);
+    if (!existing) return;
+    const ts = nowIso();
+    await db.calendars.put({ ...existing, deletedAt: ts, updatedAt: ts });
+    deleted = true;
+
+    const allTasks = await db.tasks.toArray();
+    const affected = allTasks
+      .filter((t) => t.calendarIds.includes(id))
+      .map((t) => ({ ...t, calendarIds: t.calendarIds.filter((cid) => cid !== id), updatedAt: ts }));
+    if (affected.length > 0) await db.tasks.bulkPut(affected);
+
+    const settingsRow = await db.meta.get(META_SETTINGS);
+    const settings = settingsRow?.value as AppSettings | undefined;
+    if (settings?.defaultCalendarId === id) {
+      const remaining = (await db.calendars.toArray()).find((c) => !c.deletedAt && c.id !== id);
+      await db.meta.put({
+        key: META_SETTINGS,
+        value: { ...settings, defaultCalendarId: remaining?.id ?? '', updatedAt: ts },
+      });
+    }
+  });
+  if (deleted) notifyLocalChange();
 }
 
 export async function createTag(name: string, color: string): Promise<Tag> {
@@ -351,11 +377,21 @@ export async function updateTag(id: string, patch: Partial<Tag>): Promise<void> 
 }
 
 export async function deleteTag(id: string): Promise<void> {
-  const existing = await db.tags.get(id);
-  if (!existing) return;
-  const ts = nowIso();
-  await db.tags.put({ ...existing, deletedAt: ts, updatedAt: ts });
-  notifyLocalChange();
+  let deleted = false;
+  await db.transaction('rw', db.tags, db.tasks, async () => {
+    const existing = await db.tags.get(id);
+    if (!existing) return;
+    const ts = nowIso();
+    await db.tags.put({ ...existing, deletedAt: ts, updatedAt: ts });
+    deleted = true;
+
+    const allTasks = await db.tasks.toArray();
+    const affected = allTasks
+      .filter((t) => t.tagIds.includes(id))
+      .map((t) => ({ ...t, tagIds: t.tagIds.filter((tid) => tid !== id), updatedAt: ts }));
+    if (affected.length > 0) await db.tasks.bulkPut(affected);
+  });
+  if (deleted) notifyLocalChange();
 }
 
 export type NewProjectInput = Pick<Project, 'name' | 'color'> &

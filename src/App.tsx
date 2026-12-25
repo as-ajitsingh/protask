@@ -505,6 +505,11 @@ const ProtaskWorkspace: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [user, showShortcuts, settings.shortcuts, handleSyncNow]);
 
+  const liveProjectIds = useMemo(
+    () => new Set(projectsRaw.filter((p) => !p.deletedAt).map((p) => p.id)),
+    [projectsRaw]
+  );
+
   const filteredTasks = useMemo(() => {
     const filtered = filterTasks(tasksRaw, {
       dateFilter,
@@ -512,10 +517,11 @@ const ProtaskWorkspace: React.FC = () => {
       showCompleted: settings.showCompleted,
       selectedCalendarId,
       selectedTagId,
+      liveProjectIds,
       startOfWeekDay: settings.startOfWeek,
     });
     return sortTasks(filtered);
-  }, [tasksRaw, dateFilter, searchQuery, settings.showCompleted, settings.startOfWeek, selectedCalendarId, selectedTagId]);
+  }, [tasksRaw, dateFilter, searchQuery, settings.showCompleted, settings.startOfWeek, selectedCalendarId, selectedTagId, liveProjectIds]);
 
   useEffect(() => {
     setPage(1);

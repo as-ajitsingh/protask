@@ -3,6 +3,7 @@ import type { AppSettings, Task } from '@/types/domain';
 import { formatDisplayTime } from '@/lib/utils';
 
 let scheduledTimers: ReturnType<typeof setTimeout>[] = [];
+let scheduleSeq = 0;
 
 function getReminderTime(task: Task, leadMinutes: number): Date | null {
   if (!task.date || !task.time || task.completed || task.deletedAt || task.archivedAt) return null;
@@ -45,6 +46,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 }
 
 export function clearScheduledReminders(): void {
+  scheduleSeq += 1;
   for (const t of scheduledTimers) clearTimeout(t);
   scheduledTimers = [];
 }
@@ -63,6 +65,7 @@ export async function scheduleTaskReminders(
   onInAppNotify?: (title: string, body: string) => void
 ): Promise<void> {
   clearScheduledReminders();
+  const seq = scheduleSeq;
   if (!settings.notificationsEnabled) return;
 
   const platform = detectPlatform();
@@ -72,15 +75,19 @@ export async function scheduleTaskReminders(
   const upcoming = tasks
     .map((task) => ({ task, at: getReminderTime(task, settings.reminderLeadMinutes) }))
     .filter((item): item is { task: Task; at: Date } => item.at !== null && item.at.getTime() > now && item.at.getTime() <= horizon)
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
     .slice(0, 40);
 
   if (platform === 'capacitor') {
     try {
       const { LocalNotifications } = await import('@capacitor/local-notifications');
+      if (seq !== scheduleSeq) return;
       const pending = await LocalNotifications.getPending();
+      if (seq !== scheduleSeq) return;
       if (pending.notifications.length > 0) {
         await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
       }
+      if (seq !== scheduleSeq) return;
       if (upcoming.length > 0) {
         await LocalNotifications.schedule({
           notifications: upcoming.map(({ task, at }) => ({
@@ -93,6 +100,7 @@ export async function scheduleTaskReminders(
       }
       return;
     } catch {
+      if (seq !== scheduleSeq) return;
       // fall through to timer-based reminders
     }
   }

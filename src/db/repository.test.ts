@@ -11,7 +11,9 @@ import {
   createProject,
   createTag,
   createTask,
+  deleteCalendar,
   deleteProject,
+  deleteTag,
   deleteTask,
   exportSnapshot,
   getDeviceId,
@@ -168,6 +170,22 @@ describe('repository (IndexedDB)', () => {
     expect(res.localNeedsPush).toBe(true);
     expect((await db.tasks.get(localTask.id))?.title).toBe('Local task');
     expect((await db.tasks.get(remoteTask.id))?.title).toBe('Remote task');
+  });
+
+  it('cleans up stale calendar/tag IDs and defaultCalendarId on delete', async () => {
+    const cal1 = await createCalendar('Primary', '#2563eb');
+    const cal2 = await createCalendar('Backup', '#10b981');
+    const tag = await createTag('urgent', '#dc2626');
+    const task = await createTask({ title: 'Cleanup test', calendarIds: [cal1.id, cal2.id], tagIds: [tag.id] });
+    await updateSettings({ defaultCalendarId: cal1.id });
+
+    await deleteCalendar(cal1.id);
+    await deleteTag(tag.id);
+
+    const refreshedTask = await db.tasks.get(task.id);
+    expect(refreshedTask?.calendarIds).toEqual([cal2.id]);
+    expect(refreshedTask?.tagIds).toEqual([]);
+    expect((await getSettings()).defaultCalendarId).not.toBe(cal1.id);
   });
 
   it('creates, updates, archives, and safely deletes projects (keep-tasks vs delete-tasks)', async () => {
