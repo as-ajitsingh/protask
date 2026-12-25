@@ -471,7 +471,7 @@ const ProtaskWorkspace: React.FC = () => {
         void handleSyncNow();
       } else if (matchesCombo(e, s.quickAdd)) {
         e.preventDefault();
-        if (window.innerWidth < 768 || activeSection === 'projects') {
+        if (window.innerWidth < 768 || (activeSection === 'projects' && activeProject)) {
           setSlotSeed({ date: null, time: null });
           setQuickAddOpen(true);
         } else {
@@ -508,7 +508,7 @@ const ProtaskWorkspace: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user, showShortcuts, settings.shortcuts, handleSyncNow, activeSection, openTasksView]);
+  }, [user, showShortcuts, settings.shortcuts, handleSyncNow, activeSection, activeProject, openTasksView]);
 
   const liveProjectIds = useMemo(
     () => new Set(projectsRaw.filter((p) => !p.deletedAt).map((p) => p.id)),
@@ -595,8 +595,8 @@ const ProtaskWorkspace: React.FC = () => {
       />
 
       <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col gap-5 px-4 pt-2 sm:px-6">
-        {/* Composer card (Tasks view only; Projects has its own scoped quick-add) */}
-        {activeSection === 'tasks' && (
+        {/* Composer card (kept visible on Tasks & Projects Hub so toggling never jumps) */}
+        {!(activeSection === 'projects' && activeProject) && (
           <div className="hidden md:block">
             <TaskComposer
               calendars={calendars}
