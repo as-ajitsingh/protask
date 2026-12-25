@@ -26,6 +26,10 @@ export interface UploadResult {
   modifiedTime: string | null;
 }
 
+function escapeDriveQueryLiteral(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
 async function driveFetch(token: string, url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, {
     ...init,
@@ -41,8 +45,11 @@ async function driveFetch(token: string, url: string, init?: RequestInit): Promi
 }
 
 async function findFolder(token: string, name: string, parentId?: string): Promise<string | null> {
-  const parentClause = parentId ? ` and '${parentId}' in parents` : ` and 'root' in parents`;
-  const q = `mimeType='application/vnd.google-apps.folder' and name='${name}' and trashed=false${parentClause}`;
+  const safeName = escapeDriveQueryLiteral(name);
+  const parentClause = parentId
+    ? ` and '${escapeDriveQueryLiteral(parentId)}' in parents`
+    : ` and 'root' in parents`;
+  const q = `mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false${parentClause}`;
   const res = await driveFetch(
     token,
     `${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1`
@@ -72,7 +79,7 @@ async function createFolder(token: string, name: string, parentId?: string): Pro
 export async function getFileMetadata(token: string, fileId: string): Promise<DriveFileMeta | null> {
   const res = await driveFetch(
     token,
-    `${DRIVE_API}/files/${fileId}?fields=id,modifiedTime,trashed`
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id,modifiedTime,trashed`
   );
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Drive metadata check failed (${res.status})`);
@@ -93,10 +100,23 @@ export async function ensureProtaskFolders(
   backupsFolderId: string;
 }> {
   let folderId = cachedFolderId ?? null;
+  if (folderId) {
+    const meta = await getFileMetadata(token, folderId);
+    if (!meta || meta.trashed) {
+      folderId = null;
+      cachedBackupsFolderId = null;
+    }
+  }
   if (!folderId) {
     folderId = (await findFolder(token, PROTASK_FOLDER)) ?? (await createFolder(token, PROTASK_FOLDER));
   }
   let backupsFolderId = cachedBackupsFolderId ?? null;
+  if (backupsFolderId) {
+    const meta = await getFileMetadata(token, backupsFolderId);
+    if (!meta || meta.trashed) {
+      backupsFolderId = null;
+    }
+  }
   if (!backupsFolderId) {
     backupsFolderId =
       (await findFolder(token, BACKUPS_FOLDER, folderId)) ??
@@ -109,7 +129,7 @@ export async function findDataFile(token: string, folderId: string): Promise<{
   id: string;
   modifiedTime: string | null;
 } | null> {
-  const q = `name='${DATA_FILE_NAME}' and '${folderId}' in parents and trashed=false`;
+  const q = `name='${escapeDriveQueryLiteral(DATA_FILE_NAME)}' and '${escapeDriveQueryLiteral(folderId)}' in parents and trashed=false`;
   const res = await driveFetch(
     token,
     `${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime)&pageSize=1`
@@ -132,7 +152,11 @@ function buildMultipartBody(metadata: Record<string, unknown>, jsonContent: stri
   body: string;
   contentType: string;
 } {
-  const boundary = `protask_${Date.now().toString(36)}`;
+  const rand =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  const boundary = `protask_${rand}`;
   const body =
     `--${boundary}\r\n` +
     `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
@@ -149,7 +173,7 @@ function buildMultipartBody(metadata: Record<string, unknown>, jsonContent: stri
 
 export async function uploadSnapshot(
   token: string,
-  folderId: string,
+  folderId: string | null,
   fileId: string | null,
   snapshot: DriveSnapshot
 ): Promise<UploadResult> {
@@ -159,7 +183,7 @@ export async function uploadSnapshot(
   if (fileId) {
     const res = await driveFetch(
       token,
-      `${DRIVE_UPLOAD_API}/files/${fileId}?uploadType=media&fields=id,modifiedTime`,
+      `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(fileId)}?uploadType=media&fields=id,modifiedTime`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
@@ -175,8 +199,14 @@ export async function uploadSnapshot(
     }
   }
 
+  let targetFolderId = folderId || null;
+  if (!targetFolderId) {
+    const ensured = await ensureProtaskFolders(token);
+    targetFolderId = ensured.folderId;
+  }
+
   const { body, contentType } = buildMultipartBody(
-    { name: DATA_FILE_NAME, parents: [folderId], mimeType: 'application/json' },
+    { name: DATA_FILE_NAME, parents: [targetFolderId], mimeType: 'application/json' },
     jsonContent
   );
   const res = await driveFetch(
@@ -194,7 +224,7 @@ export async function uploadSnapshot(
 }
 
 export async function listBackups(token: string, backupsFolderId: string): Promise<DriveBackupItem[]> {
-  const q = `'${backupsFolderId}' in parents and trashed=false and mimeType='application/json'`;
+  const q = `'${escapeDriveQueryLiteral(backupsFolderId)}' in parents and trashed=false and mimeType='application/json'`;
   const res = await driveFetch(
     token,
     `${DRIVE_API}/files?q=${encodeURIComponent(q)}&orderBy=createdTime desc&fields=files(id,name,createdTime,size)&pageSize=20`
@@ -218,11 +248,14 @@ export async function saveRollingBackup(
     },
     JSON.stringify(snapshot)
   );
-  await driveFetch(token, `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id`, {
+  const res = await driveFetch(token, `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id`, {
     method: 'POST',
     headers: { 'Content-Type': contentType },
     body,
   });
+  if (!res.ok) {
+    throw new Error(`Backup upload failed (${res.status})`);
+  }
 
   // Prune old backups beyond MAX_BACKUPS in parallel
   const all = await listBackups(token, backupsFolderId);
@@ -230,7 +263,9 @@ export async function saveRollingBackup(
   if (stale.length > 0) {
     await Promise.all(
       stale.map((item) =>
-        driveFetch(token, `${DRIVE_API}/files/${item.id}`, { method: 'DELETE' }).catch(() => {})
+        driveFetch(token, `${DRIVE_API}/files/${encodeURIComponent(item.id)}`, {
+          method: 'DELETE',
+        }).catch(() => {})
       )
     );
   }

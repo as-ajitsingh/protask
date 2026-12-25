@@ -65,7 +65,7 @@ export interface SyncRemoteAdapter {
   downloadSnapshot(token: string, fileId: string): Promise<DriveSnapshot>;
   uploadSnapshot(
     token: string,
-    folderId: string,
+    folderId: string | null,
     fileId: string | null,
     snapshot: DriveSnapshot
   ): Promise<UploadResult>;
@@ -361,7 +361,7 @@ export class SyncEngine implements SyncEngineInstance {
       // FAST PUSH: local changed, remote unchanged -> skip download & merge
       if (fileId && !remoteChanged && localDirty) {
         const localSnapshot = await this.store.exportSnapshot();
-        const uploaded = await this.remote.uploadSnapshot(token, folderId ?? '', fileId, localSnapshot);
+        const uploaded = await this.remote.uploadSnapshot(token, folderId, fileId, localSnapshot);
         fileId = uploaded.id;
         remoteModifiedTime = uploaded.modifiedTime ?? remoteModifiedTime;
         finalSnapshot = localSnapshot;
@@ -390,7 +390,7 @@ export class SyncEngine implements SyncEngineInstance {
         finalSnapshot = mergedResult.merged;
 
         if (mergedResult.localNeedsPush || localDirty) {
-          const uploaded = await this.remote.uploadSnapshot(token, folderId ?? '', fileId, finalSnapshot);
+          const uploaded = await this.remote.uploadSnapshot(token, folderId, fileId, finalSnapshot);
           fileId = uploaded.id;
           remoteModifiedTime = uploaded.modifiedTime ?? remoteModifiedTime;
         }
