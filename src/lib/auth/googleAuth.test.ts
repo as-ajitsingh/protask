@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { buildNativeAuthUrl, isTokenExpired, validateOAuthCallbackUrl } from '@/lib/auth/googleAuth';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildNativeAuthUrl,
+  isTokenExpired,
+  refreshGoogleAccessToken,
+  validateOAuthCallbackUrl,
+} from '@/lib/auth/googleAuth';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe('Google OAuth PKCE helpers', () => {
   it('builds a native S256 auth URL with matching challenge and state', async () => {
@@ -39,5 +49,33 @@ describe('Google OAuth PKCE helpers', () => {
     expect(isTokenExpired({ mode: 'local' })).toBe(true);
     expect(isTokenExpired({ mode: 'google', accessToken: 'tok', expiresAt: Date.now() + 30_000 })).toBe(true);
     expect(isTokenExpired({ mode: 'google', accessToken: 'tok', expiresAt: Date.now() + 120_000 })).toBe(false);
+  });
+
+  it('distinguishes revoked vs transient refresh errors and preserves rotated refresh tokens', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID_WEB', 'client-web');
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('invalid_grant', { status: 400 })));
+    await expect(
+      refreshGoogleAccessToken({ mode: 'google', refreshToken: 'r1' })
+    ).resolves.toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('unavailable', { status: 503 })));
+    await expect(
+      refreshGoogleAccessToken({ mode: 'google', refreshToken: 'r1' })
+    ).rejects.toThrow(/503/);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ access_token: 'new-acc', refresh_token: 'new-ref', expires_in: 3600 }),
+            { status: 200 }
+          )
+      )
+    );
+    const updated = await refreshGoogleAccessToken({ mode: 'google', refreshToken: 'old-ref' });
+    expect(updated?.accessToken).toBe('new-acc');
+    expect(updated?.refreshToken).toBe('new-ref');
   });
 });

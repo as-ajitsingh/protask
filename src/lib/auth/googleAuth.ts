@@ -280,14 +280,24 @@ export async function refreshGoogleAccessToken(profile: UserProfile): Promise<Us
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    if (res.status === 400 || res.status === 401) {
+      return null;
+    }
+    throw new Error(`Token refresh failed transiently (${res.status})`);
+  }
 
-  const data = (await res.json()) as { access_token?: string; expires_in?: number };
+  const data = (await res.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+  };
   if (!data.access_token) return null;
 
   return {
     ...profile,
     accessToken: data.access_token,
+    refreshToken: data.refresh_token ?? profile.refreshToken,
     expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
   };
 }
@@ -367,7 +377,17 @@ function createCapacitorTransport(clientPrefix: string, redirectUri: string): Pk
         }, 180_000);
 
         void App.addListener('appUrlOpen', ({ url }) => {
-          if (settled || !url.startsWith(`com.googleusercontent.apps.${clientPrefix}:`)) return;
+          if (settled) return;
+          let isMatchingCallback = false;
+          try {
+            const parsed = new URL(url);
+            isMatchingCallback =
+              parsed.protocol === `com.googleusercontent.apps.${clientPrefix}:` &&
+              parsed.pathname === '/oauth2redirect';
+          } catch {
+            return;
+          }
+          if (!isMatchingCallback) return;
           settled = true;
           cleanup();
           try {
@@ -375,15 +395,26 @@ function createCapacitorTransport(clientPrefix: string, redirectUri: string): Pk
           } catch (err) {
             reject(err instanceof Error ? err : new Error('Malformed OAuth redirect URL.'));
           }
-        }).then((l) => {
-          handle = l;
-          void Browser.open({ url: authUrl }).catch((err) => {
+        })
+          .then((l) => {
+            if (settled) {
+              void l.remove();
+              return;
+            }
+            handle = l;
+            void Browser.open({ url: authUrl }).catch((err) => {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              reject(err instanceof Error ? err : new Error('Could not open browser for sign-in.'));
+            });
+          })
+          .catch((err) => {
             if (settled) return;
             settled = true;
             cleanup();
-            reject(err instanceof Error ? err : new Error('Could not open browser for sign-in.'));
+            reject(err instanceof Error ? err : new Error('Could not register OAuth redirect listener.'));
           });
-        });
       });
 
       return { code, redirectUri };

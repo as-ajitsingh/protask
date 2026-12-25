@@ -10,6 +10,9 @@ if (envFile.exists()) {
         def trimmed = line.trim()
         if (trimmed.startsWith('VITE_GOOGLE_CLIENT_ID_ANDROID=')) {
             def val = trimmed.substring('VITE_GOOGLE_CLIENT_ID_ANDROID='.length()).trim()
+            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.substring(1, val.length() - 1).trim()
+            }
             if (val.endsWith('.apps.googleusercontent.com')) {
                 def prefix = val.substring(0, val.length() - '.apps.googleusercontent.com'.length())
                 if (prefix.length() > 0) {

@@ -186,14 +186,10 @@ export class SyncEngine implements SyncEngineInstance {
   private async ensureFreshToken(user: UserProfile): Promise<UserProfile | null> {
     if (!this.env.isTokenExpired(user) && user.accessToken) return user;
     if (!user.refreshToken) return null;
-    try {
-      const refreshed = await this.env.refreshToken(user);
-      if (!refreshed) return null;
-      await this.store.setUserProfile(refreshed);
-      return refreshed;
-    } catch {
-      return null;
-    }
+    const refreshed = await this.env.refreshToken(user);
+    if (!refreshed) return null;
+    await this.store.setUserProfile(refreshed);
+    return refreshed;
   }
 
   async hydrate(): Promise<void> {
@@ -322,7 +318,16 @@ export class SyncEngine implements SyncEngineInstance {
       this.emit({ status: 'offline', error: 'You are offline. Changes are saved locally.' });
       return false;
     }
-    const freshUser = await this.ensureFreshToken(user);
+    let freshUser: UserProfile | null;
+    try {
+      freshUser = await this.ensureFreshToken(user);
+    } catch (err) {
+      this.emit({
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Token refresh failed. Will retry automatically.',
+      });
+      return false;
+    }
     if (!freshUser?.accessToken) {
       this.emit({ status: 'auth-required', error: 'Session expired. Reconnect Google to sync.' });
       return false;

@@ -567,4 +567,31 @@ describe('SyncEngine (via store and remote seams)', () => {
     expect(engine.getState().status).toBe('idle');
     expect(engine.getState().driveFileId).toBeNull();
   });
+
+  it('emits retryable error instead of auth-required when token refresh fails transiently', async () => {
+    const fakeStore = createFakeStore({
+      user: {
+        mode: 'google',
+        email: 'test@example.com',
+        accessToken: 'expired-tok',
+        refreshToken: 'ref-1',
+        expiresAt: Date.parse('2026-12-23T00:00:00.000Z'),
+      },
+    });
+    const fakeRemote = createFakeRemote();
+    const engine = createSyncEngine({
+      store: fakeStore.store,
+      remote: fakeRemote.remote,
+      env: createFakeEnv({
+        refreshToken: async () => {
+          throw new Error('Token refresh failed transiently (503)');
+        },
+      }),
+    });
+
+    const ok = await engine.syncNow();
+    expect(ok).toBe(false);
+    expect(engine.getState().status).toBe('error');
+    expect(engine.getState().error).toContain('503');
+  });
 });
